@@ -1,0 +1,18 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+
+# Node and Vite
+node_modules/
+dist/
+dist-ssr/
+.vite/
+npm-debug.log*
+
+# Local configuration
+.env
+.env.*
+!.env.example
+*.local

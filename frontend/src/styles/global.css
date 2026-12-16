@@ -1,0 +1,10 @@
+body {
+  margin: 0;
+  font-family: system-ui, sans-serif;
+}
+
+main {
+  max-width: 64rem;
+  margin-inline: auto;
+  padding: clamp(1rem, 5vw, 3rem);
+}
