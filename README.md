@@ -59,6 +59,18 @@ Running the command again is safe:
 - The command never deletes or overwrites a database. To start again, move or
   delete `backend\catalogue.db` yourself, then run the command.
 
+To load a catalogue JSON file into the database, from the `backend` directory:
+
+```powershell
+.\.venv\Scripts\python.exe -m app.db.load_catalogue path\to\file.json
+```
+
+Each load is all or nothing: if any problem is found, every problem is
+reported and nothing is added. Add `--database path\to\other.db` to load into
+a different database. The file format is described in
+[docs/catalogue-loading.md](docs/catalogue-loading.md). There is no catalogue
+data yet.
+
 To run the complete backend test suite, from the `backend` directory:
 
 ```powershell

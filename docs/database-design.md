@@ -414,9 +414,9 @@ Otherwise the app shows a placeholder.
 
 ### Checked by the backend when data is loaded
 
-These rules span several rows or tables, or depend on today's date, which SQLite constraints cannot do. Every problem is reported, and the load stops rather than accepting bad data partway through.
+These rules span several rows or tables, or depend on today's date, which SQLite constraints cannot do. Every problem is reported, and the load stops rather than accepting bad data partway through. They are implemented in `backend/app/db/load_catalogue.py`, and the file format is described in [catalogue-loading.md](catalogue-loading.md).
 
-- **Evidence:** each evidence record supports exactly one fact across all tables.
+- **Evidence:** each evidence record supports exactly one fact across all tables. Evidence that supports no fact is rejected. A review, and the decision evidence it cites, refer to evidence but do not count as facts.
 - **Reviews:**
   - `date_checked` is not in the future.
   - A `rejected` review's `decision_evidence_id`, if given, points to evidence that is currently verified. An `inconclusive` review can point to any evidence record.
@@ -453,6 +453,6 @@ These decisions were made while writing the schema:
 - **Direction evidence when not established.** `direction_evidence_id` must be empty when `better_direction` is `not_established`.
 - **Blank text.** Required text columns reject blank values. The check does not change the stored text.
 - **One evidence record per label.** `categories.name`, `game_versions.label` and `platforms.name` are unique, so each label has exactly one evidence record. A second source for the same label cannot be added as a separate row.
-- **Circular references.** `evidence` can refer to `game_versions` and `platforms`, which also refer to `evidence`. The evidence for a version or platform label must therefore have a non-specific scope, and must be added before the label itself.
+- **Circular references.** `evidence` can refer to `game_versions` and `platforms`, which also refer to `evidence`. The evidence for a version or platform label must therefore have a non-specific scope. The loader checks this: a game version's evidence cannot have a `version_scope` of `specific`, and a platform's evidence cannot have a `platform_scope` of `specific`. The loader checks foreign keys at the end of each load rather than row by row, so a label, and other evidence scoped to it, can be added in the same file.
 - **No triggers.** The add-only rule, and its `is_main` exception, are enforced by the backend's data loading, not by SQLite. Someone editing the database file directly with another tool could still change rows.
 - **No extra indexes.** Only the partial index for main images is created. The catalogue is small, so other indexes would be premature.

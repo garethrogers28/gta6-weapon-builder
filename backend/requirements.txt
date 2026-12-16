@@ -1,2 +1,4 @@
 fastapi>=0.115,<1
 uvicorn>=0.34,<1
+# Already installed with FastAPI. Listed because the catalogue loader uses it directly.
+pydantic>=2,<3
