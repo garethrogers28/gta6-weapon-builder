@@ -1,0 +1,92 @@
+// The search box and the category, version and platform filters. The options
+// come from the API, so only verified categories, versions and platforms appear.
+
+function FilterSelect({ id, label, anyLabel, value, onChange, options, getOptionLabel }) {
+  let note = null;
+  if (options.status === 'loading') {
+    note = 'Loading…';
+  } else if (options.status === 'error') {
+    note = 'Could not be loaded';
+  } else if (options.data.length === 0) {
+    note = 'None verified yet';
+  }
+  const items = options.status === 'success' ? options.data : [];
+
+  return (
+    <div className="filters__field">
+      <label htmlFor={id}>{label}</label>
+      <select id={id} value={value} onChange={(event) => onChange(event.target.value)} disabled={items.length === 0}>
+        <option value="">{anyLabel}</option>
+        {items.map((item) => (
+          <option key={item.id} value={String(item.id)}>
+            {getOptionLabel(item)}
+          </option>
+        ))}
+      </select>
+      {note && <span className="filters__note">{note}</span>}
+    </div>
+  );
+}
+
+export default function CatalogueFilters({
+  searchText,
+  onSearchTextChange,
+  categoryId,
+  onCategoryChange,
+  versionId,
+  onVersionChange,
+  platformId,
+  onPlatformChange,
+  categories,
+  versions,
+  platforms,
+  hasFilters,
+  onClear,
+}) {
+  return (
+    <form className="filters" role="search" onSubmit={(event) => event.preventDefault()}>
+      <div className="filters__field filters__field--search">
+        <label htmlFor="weapon-search">Search weapons</label>
+        <input
+          id="weapon-search"
+          type="search"
+          placeholder="Weapon name"
+          // The API accepts searches of up to 100 characters.
+          maxLength={100}
+          value={searchText}
+          onChange={(event) => onSearchTextChange(event.target.value)}
+        />
+      </div>
+      <FilterSelect
+        id="category-filter"
+        label="Category"
+        anyLabel="All categories"
+        value={categoryId}
+        onChange={onCategoryChange}
+        options={categories}
+        getOptionLabel={(category) => category.name}
+      />
+      <FilterSelect
+        id="version-filter"
+        label="Game version"
+        anyLabel="Any version"
+        value={versionId}
+        onChange={onVersionChange}
+        options={versions}
+        getOptionLabel={(version) => version.label}
+      />
+      <FilterSelect
+        id="platform-filter"
+        label="Platform"
+        anyLabel="Any platform"
+        value={platformId}
+        onChange={onPlatformChange}
+        options={platforms}
+        getOptionLabel={(platform) => platform.name}
+      />
+      <button type="button" className="button button--ghost filters__clear" onClick={onClear} disabled={!hasFilters}>
+        Clear filters
+      </button>
+    </form>
+  );
+}

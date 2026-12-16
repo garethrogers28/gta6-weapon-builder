@@ -33,9 +33,16 @@ from app.services.evidence import (
 )
 
 
-def send_get_request(path, parameters=None):
-    """Send a GET request to the application and return (status code, decoded JSON body)."""
+def send_get_request(path, parameters=None, headers=None):
+    """Send a GET request to the application.
+
+    Returns (status code, decoded JSON body, response headers). Header names
+    are lower case.
+    """
     query_string = urlencode(parameters or {})
+    request_headers = [(b"host", b"testserver")]
+    for name, value in (headers or {}).items():
+        request_headers.append((name.lower().encode(), value.encode()))
     scope = {
         "type": "http",
         "asgi": {"version": "3.0"},
@@ -46,7 +53,7 @@ def send_get_request(path, parameters=None):
         "raw_path": path.encode(),
         "root_path": "",
         "query_string": query_string.encode(),
-        "headers": [(b"host", b"testserver")],
+        "headers": request_headers,
         "client": ("127.0.0.1", 50000),
         "server": ("testserver", 80),
     }
@@ -64,11 +71,14 @@ def send_get_request(path, parameters=None):
     asyncio.run(run_request())
 
     status_code = sent_messages[0]["status"]
+    response_headers = {}
+    for name, value in sent_messages[0]["headers"]:
+        response_headers[name.decode().lower()] = value.decode()
     body = b""
     for message in sent_messages:
         if message["type"] == "http.response.body":
             body += message.get("body", b"")
-    return status_code, json.loads(body)
+    return status_code, json.loads(body), response_headers
 
 
 class FictionalCatalogue:
@@ -207,7 +217,7 @@ class CatalogueApiTestCase(unittest.TestCase):
         load_catalogue(file_path, self.database_path)
 
     def get(self, path, expected_status=200, **parameters):
-        status_code, body = send_get_request(path, parameters)
+        status_code, body, _ = send_get_request(path, parameters)
         self.assertEqual(status_code, expected_status, body)
         return body
 
@@ -230,6 +240,16 @@ class EmptyCatalogueTests(CatalogueApiTestCase):
 
         body = self.get("/catalogue/weapons", expected_status=503)
         self.assertIn("has not been created", body["detail"])
+
+
+class CrossOriginTests(CatalogueApiTestCase):
+    def test_the_local_frontend_is_allowed_to_read_the_catalogue(self):
+        _, _, headers = send_get_request("/catalogue/weapons", headers={"Origin": "http://127.0.0.1:5173"})
+        self.assertEqual(headers.get("access-control-allow-origin"), "http://127.0.0.1:5173")
+
+    def test_other_websites_are_not_allowed(self):
+        _, _, headers = send_get_request("/catalogue/weapons", headers={"Origin": "https://example.invalid"})
+        self.assertNotIn("access-control-allow-origin", headers)
 
 
 class InvalidRequestTests(CatalogueApiTestCase):
@@ -578,7 +598,7 @@ class CategoryAndRatingTests(CatalogueApiTestCase):
         stat_names = [rating["stat_name"] for rating in self.get_weapon(weapon_id)["base_ratings"]]
         self.assertEqual(stat_names, ["Fictional Verified Stat"])
 
-    def test_ratings_that_differ_only_in_scale_are_not_merged(self):
+    def test_an_agreed_rating_is_shown_when_sources_record_different_scales(self):
         weapon_id = self.catalogue.weapon()
         stat_id = self.catalogue.stat("Fictional Stat")
         first_scale = self.catalogue.scale("Fictional first scale")
@@ -588,6 +608,55 @@ class CategoryAndRatingTests(CatalogueApiTestCase):
         self.load()
 
         [rating] = self.get_weapon(weapon_id)["base_ratings"]
+
+        self.assertTrue(rating["available"])
+        self.assertEqual(rating["value"]["display_text"], "5")
+        self.assertEqual(len(rating["evidence"]), 2)
+        # No scale is chosen between the sources, so the number cannot be compared.
+        self.assertFalse(rating["value"]["scales_agree"])
+        self.assertIsNone(rating["value"]["numeric_value"])
+        self.assertIsNone(rating["value"]["scale_id"])
+        self.assertFalse(rating["value"]["scale_verified"])
+
+    def test_an_agreed_rating_is_shown_when_one_source_records_no_scale(self):
+        weapon_id = self.catalogue.weapon()
+        stat_id = self.catalogue.stat("Fictional Stat")
+        scale_id = self.catalogue.scale("Fictional scale")
+        self.catalogue.rating(weapon_id, stat_id, presentation="value", display_value="5", numeric_value="5", scale_id=scale_id)
+        self.catalogue.rating(weapon_id, stat_id, presentation="value", display_value="5", numeric_value="5")
+        self.load()
+
+        [rating] = self.get_weapon(weapon_id)["base_ratings"]
+
+        self.assertTrue(rating["available"])
+        self.assertEqual(rating["value"]["display_text"], "5")
+        self.assertFalse(rating["value"]["scales_agree"])
+        self.assertIsNone(rating["value"]["scale_id"])
+
+    def test_sources_recording_the_same_scale_keep_their_number_and_scale(self):
+        weapon_id = self.catalogue.weapon()
+        stat_id = self.catalogue.stat("Fictional Stat")
+        scale_id = self.catalogue.scale("Fictional scale")
+        for _ in range(2):
+            self.catalogue.rating(weapon_id, stat_id, presentation="value", display_value="5", numeric_value="5", scale_id=scale_id)
+        self.load()
+
+        [rating] = self.get_weapon(weapon_id)["base_ratings"]
+
+        self.assertTrue(rating["value"]["scales_agree"])
+        self.assertEqual(rating["value"]["numeric_value"], "5")
+        self.assertEqual(rating["value"]["scale_id"], scale_id)
+        self.assertTrue(rating["value"]["scale_verified"])
+
+    def test_ratings_with_different_displayed_text_still_vary(self):
+        weapon_id = self.catalogue.weapon()
+        stat_id = self.catalogue.stat("Fictional Stat")
+        self.catalogue.rating(weapon_id, stat_id, presentation="value", display_value="5", numeric_value="5")
+        self.catalogue.rating(weapon_id, stat_id, presentation="value", display_value="6", numeric_value="6")
+        self.load()
+
+        [rating] = self.get_weapon(weapon_id)["base_ratings"]
+        self.assertFalse(rating["available"])
         self.assertEqual(rating["reason"], VALUES_VARY)
 
 

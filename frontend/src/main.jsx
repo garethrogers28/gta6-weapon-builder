@@ -1,12 +1,11 @@
+import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
+import App from './App.jsx';
 import './styles/global.css';
 
-function App() {
-  return (
-    <main>
-      <h1>GTA 6 Weapon Builder</h1>
-    </main>
-  );
-}
-
-createRoot(document.getElementById('root')).render(<App />);
+// StrictMode adds development-only checks that warn about common mistakes.
+createRoot(document.getElementById('root')).render(
+  <StrictMode>
+    <App />
+  </StrictMode>,
+);

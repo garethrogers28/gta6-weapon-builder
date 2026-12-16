@@ -301,16 +301,22 @@ def resolve_base_rating(
         """,
         (weapon_id, stat_id),
     )
+    number_and_scale_by_evidence_id = {}
     for presentation, display_value, numeric_value, scale_id, evidence_id in rows.fetchall():
-        # Every stored column is part of the value, so claims that differ in
-        # any way are treated as different values and never merged.
-        value = (presentation, display_value, numeric_value, scale_id)
+        # Sources agree when they record the same presentation and displayed
+        # text. The number and scale only decide whether the rating can be
+        # compared, so a difference in scale must not hide an agreed rating.
+        value = (presentation, display_value)
         claims.append(Claim(value=value, evidence=load_evidence(connection, evidence_id)))
+        number_and_scale_by_evidence_id[evidence_id] = (numeric_value, scale_id)
 
     resolution = resolve_claims(claims, request)
     rating_value = None
     if resolution.value_found:
-        rating_value = describe_rating_value(connection, resolution.value, request)
+        supporting_numbers_and_scales = []
+        for evidence in resolution.evidence:
+            supporting_numbers_and_scales.append(number_and_scale_by_evidence_id[evidence.id])
+        rating_value = describe_rating_value(connection, resolution.value, supporting_numbers_and_scales, request)
 
     return BaseRatingField(
         stat_id=stat_id,
@@ -322,8 +328,30 @@ def resolve_base_rating(
     )
 
 
-def describe_rating_value(connection: sqlite3.Connection, value: tuple, request: ScopeRequest) -> RatingValue:
-    presentation, display_value, numeric_value, scale_id = value
+def describe_rating_value(
+    connection: sqlite3.Connection,
+    value: tuple,
+    supporting_numbers_and_scales: list[tuple],
+    request: ScopeRequest,
+) -> RatingValue:
+    """Describe an agreed rating.
+
+    When the supporting sources record different numbers or scales, the
+    displayed text is still returned, but no number or scale is chosen
+    between them, so the rating cannot be used numerically.
+    """
+    presentation, display_value = value
+
+    distinct_numbers_and_scales = []
+    for number_and_scale in supporting_numbers_and_scales:
+        if number_and_scale not in distinct_numbers_and_scales:
+            distinct_numbers_and_scales.append(number_and_scale)
+
+    scales_agree = len(distinct_numbers_and_scales) == 1
+    numeric_value = None
+    scale_id = None
+    if scales_agree:
+        numeric_value, scale_id = distinct_numbers_and_scales[0]
 
     if presentation == "value":
         display_text = display_value
@@ -349,6 +377,7 @@ def describe_rating_value(connection: sqlite3.Connection, value: tuple, request:
         display_value=display_value,
         numeric_value=numeric_value,
         scale_id=scale_id,
+        scales_agree=scales_agree,
         scale_verified=scale_verified,
         scale_description=scale_description,
     )

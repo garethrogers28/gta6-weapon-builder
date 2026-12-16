@@ -49,6 +49,12 @@ Errors use FastAPI's usual shape, for example:
 { "detail": "No verified game version has id 99." }
 ```
 
+## Browser access (CORS)
+
+Browsers may call the API only from the local Vite development addresses
+`http://127.0.0.1:5173` and `http://localhost:5173`, using `GET` requests.
+These are set in `LOCAL_FRONTEND_ORIGINS` in `backend/app/main.py`.
+
 ## Which weapons are included
 
 A weapon is included only when its appearance evidence and its base-weapon
@@ -184,6 +190,7 @@ The detail contains everything in the summary, plus the fields below.
         "display_value": "<exact text shown in game>",
         "numeric_value": "<number, as text>",
         "scale_id": 0,
+        "scales_agree": true,
         "scale_verified": false,
         "scale_description": null
       },
@@ -235,6 +242,13 @@ game shows a number. A number can be displayed whenever its rating is
 verified. It can be compared or used in a calculation only when
 `scale_verified` is `true`, and the frontend should label it "Scale not
 verified" otherwise. This API does not compare or calculate anything yet.
+
+Verified sources agree on a rating when they record the same presentation and
+displayed text. A difference in scale, or a missing scale, does not hide an
+agreed rating. When the agreeing sources record different numbers or scales,
+`scales_agree` is `false`, and `numeric_value` and `scale_id` are `null`
+because no scale is chosen between them. The displayed text is still shown,
+but the rating cannot be compared numerically.
 
 ## Images
 

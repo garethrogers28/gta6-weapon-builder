@@ -1,10 +1,607 @@
-body {
-  margin: 0;
-  font-family: system-ui, sans-serif;
+/*
+  Global styles for GTA 6 Weapon Builder.
+
+  Colours, spacing and fonts are defined once as CSS variables, so every
+  component uses the same palette. The decoration is plain CSS gradients;
+  no game artwork is used.
+*/
+
+:root {
+  --colour-background: #0b0b12;
+  --colour-surface: #151521;
+  --colour-surface-raised: #1d1d2c;
+  --colour-border: #2c2c40;
+  --colour-text: #ececf4;
+  --colour-text-muted: #a0a0b8;
+  --colour-accent: #ff4f9a;
+  --colour-accent-secondary: #33d6e0;
+  --colour-warning: #f5b94a;
+  --colour-error: #ff6b6b;
+  --colour-confirmed: #5fd38d;
+
+  --font-body: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-display: 'Segoe UI', system-ui, sans-serif;
+
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-6: 1.5rem;
+  --space-8: 2rem;
+
+  --radius: 0.75rem;
+  --content-width: 72rem;
+
+  color-scheme: dark;
 }
 
-main {
-  max-width: 64rem;
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background: var(--colour-background);
+  color: var(--colour-text);
+  font-family: var(--font-body);
+  line-height: 1.5;
+}
+
+a {
+  color: var(--colour-accent-secondary);
+}
+
+h2,
+h3 {
+  margin: 0 0 var(--space-3);
+  font-family: var(--font-display);
+  line-height: 1.2;
+}
+
+h3 {
+  font-size: 1.05rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--colour-accent-secondary);
+}
+
+:focus-visible {
+  outline: 2px solid var(--colour-accent-secondary);
+  outline-offset: 2px;
+}
+
+/* Layout */
+
+.app {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+}
+
+.app-header {
+  border-bottom: 1px solid var(--colour-border);
+  background:
+    linear-gradient(120deg, rgb(255 79 154 / 0.18), transparent 45%),
+    linear-gradient(300deg, rgb(51 214 224 / 0.14), transparent 50%),
+    var(--colour-surface);
+}
+
+.app-header__inner,
+.app-main,
+.app-footer {
+  width: 100%;
+  max-width: var(--content-width);
   margin-inline: auto;
-  padding: clamp(1rem, 5vw, 3rem);
+  padding-inline: clamp(var(--space-4), 4vw, var(--space-8));
+}
+
+.app-header__inner {
+  padding-block: clamp(var(--space-6), 5vw, 3rem);
+}
+
+.app-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: clamp(1.75rem, 5vw, 3rem);
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.app-title__accent {
+  background: linear-gradient(90deg, var(--colour-accent), var(--colour-accent-secondary));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.app-subtitle {
+  margin: var(--space-2) 0 0;
+  max-width: 40rem;
+  color: var(--colour-text-muted);
+}
+
+.app-main {
+  flex: 1;
+  padding-block: var(--space-6);
+}
+
+.app-footer {
+  padding-block: var(--space-6);
+  border-top: 1px solid var(--colour-border);
+  color: var(--colour-text-muted);
+  font-size: 0.85rem;
+}
+
+/* Buttons and form fields */
+
+.button {
+  padding: var(--space-2) var(--space-4);
+  border: 1px solid var(--colour-accent);
+  border-radius: 999px;
+  background: var(--colour-accent);
+  color: #12040b;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.button:hover {
+  filter: brightness(1.1);
+}
+
+.button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.button--ghost {
+  background: transparent;
+  border-color: var(--colour-border);
+  color: var(--colour-text);
+}
+
+.filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+  gap: var(--space-4);
+  align-items: start;
+  margin-bottom: var(--space-6);
+  padding: var(--space-4);
+  border: 1px solid var(--colour-border);
+  border-radius: var(--radius);
+  background: var(--colour-surface);
+}
+
+.filters__field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.filters__field--search {
+  grid-column: 1 / -1;
+}
+
+/* Lines the button up with the fields, which have a label above them. */
+.filters__clear {
+  margin-top: 1.45rem;
+}
+
+.filters label {
+  font-size: 0.8rem;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--colour-text-muted);
+}
+
+.filters input,
+.filters select {
+  width: 100%;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--colour-border);
+  border-radius: 0.5rem;
+  background: var(--colour-background);
+  color: var(--colour-text);
+  font: inherit;
+}
+
+.filters select:disabled {
+  opacity: 0.6;
+}
+
+.filters__note {
+  font-size: 0.75rem;
+  color: var(--colour-text-muted);
+}
+
+/* Status messages */
+
+.status-message {
+  padding: var(--space-6);
+  border: 1px dashed var(--colour-border);
+  border-radius: var(--radius);
+  background: var(--colour-surface);
+  text-align: center;
+}
+
+.status-message p {
+  margin: 0 auto var(--space-3);
+  max-width: 36rem;
+  color: var(--colour-text-muted);
+}
+
+.status-message .status-message__title {
+  font-size: 1.15rem;
+  font-weight: 700;
+  color: var(--colour-text);
+}
+
+.status-message--error {
+  border-style: solid;
+  border-color: var(--colour-error);
+}
+
+.status-message--error .status-message__title {
+  color: var(--colour-error);
+}
+
+/* Unavailable information: deliberately unlike a real value */
+
+.unavailable {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  font-size: 0.85rem;
+  font-weight: 400;
+  letter-spacing: normal;
+  text-transform: none;
+}
+
+.unavailable__label {
+  align-self: flex-start;
+  padding: 0.05rem var(--space-2);
+  border: 1px dashed var(--colour-warning);
+  border-radius: 0.35rem;
+  color: var(--colour-warning);
+  font-style: italic;
+}
+
+.unavailable__reason {
+  color: var(--colour-text-muted);
+  font-size: 0.8rem;
+}
+
+/* Tags */
+
+.tag {
+  display: inline-block;
+  margin-left: var(--space-2);
+  padding: 0.05rem var(--space-2);
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  white-space: nowrap;
+}
+
+.tag--warning {
+  color: var(--colour-warning);
+}
+
+.tag--confirmed {
+  color: var(--colour-confirmed);
+}
+
+.tag--muted {
+  color: var(--colour-text-muted);
+}
+
+/* Weapon grid */
+
+.results-count {
+  margin: 0 0 var(--space-3);
+  color: var(--colour-text-muted);
+}
+
+.weapon-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
+  gap: var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.weapon-card {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--colour-border);
+  border-radius: var(--radius);
+  background: var(--colour-surface);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s, transform 0.15s;
+}
+
+.weapon-card:hover {
+  border-color: var(--colour-accent);
+  transform: translateY(-2px);
+}
+
+.weapon-card__body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-4);
+}
+
+.weapon-card__name {
+  font-size: 1.15rem;
+  font-weight: 700;
+}
+
+.weapon-card__category {
+  color: var(--colour-text-muted);
+}
+
+.weapon-card__action {
+  margin-top: auto;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--colour-accent);
+}
+
+/* Weapon images and placeholders */
+
+.weapon-image {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  aspect-ratio: 16 / 9;
+  background: var(--colour-surface-raised);
+}
+
+.weapon-image img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.weapon-image--placeholder {
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-4);
+  background: repeating-linear-gradient(
+    135deg,
+    var(--colour-surface-raised),
+    var(--colour-surface-raised) 10px,
+    var(--colour-surface) 10px,
+    var(--colour-surface) 20px
+  );
+  text-align: center;
+}
+
+.weapon-image__placeholder-icon {
+  width: 2.5rem;
+  height: 2.5rem;
+  border: 2px solid var(--colour-text-muted);
+  border-radius: 50%;
+  opacity: 0.5;
+}
+
+.weapon-image__placeholder-text {
+  font-size: 0.8rem;
+  color: var(--colour-text-muted);
+}
+
+/* Weapon detail */
+
+.back-button {
+  margin-bottom: var(--space-4);
+}
+
+.weapon-detail {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.eyebrow {
+  margin: 0 0 var(--space-2);
+  font-size: 0.8rem;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--colour-text-muted);
+}
+
+.weapon-detail__name {
+  font-size: clamp(1.5rem, 4vw, 2.25rem);
+}
+
+.weapon-detail__category {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: baseline;
+  margin: var(--space-3) 0 0;
+}
+
+.field-label {
+  font-size: 0.8rem;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--colour-text-muted);
+}
+
+.weapon-detail__layout {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: var(--space-4);
+}
+
+.weapon-detail__figure {
+  margin: 0;
+  overflow: hidden;
+  border-radius: 0.5rem;
+}
+
+.image-credit {
+  padding-top: var(--space-2);
+  font-size: 0.8rem;
+  color: var(--colour-text-muted);
+}
+
+.panel {
+  padding: var(--space-4);
+  border: 1px solid var(--colour-border);
+  border-radius: var(--radius);
+  background: var(--colour-surface);
+}
+
+.muted {
+  margin: 0 0 var(--space-3);
+  color: var(--colour-text-muted);
+}
+
+.small-print {
+  margin: var(--space-2) 0 0;
+  font-size: 0.8rem;
+  color: var(--colour-text-muted);
+}
+
+/* Ratings and attachments */
+
+.ratings,
+.attachments,
+.image-gallery {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ratings__item,
+.attachments__item {
+  display: grid;
+  grid-template-columns: minmax(8rem, 1fr) minmax(0, 2fr);
+  gap: var(--space-2) var(--space-4);
+  align-items: baseline;
+  padding: var(--space-3);
+  border-radius: 0.5rem;
+  background: var(--colour-surface-raised);
+}
+
+.ratings__item .evidence,
+.attachments__item .evidence,
+.attachments__reason {
+  grid-column: 1 / -1;
+}
+
+.ratings__name,
+.attachments__name {
+  font-weight: 600;
+}
+
+.rating__shown {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: baseline;
+}
+
+.rating__value {
+  font-size: 1.25rem;
+  font-weight: 700;
+  color: var(--colour-accent-secondary);
+}
+
+.rating__scale {
+  font-size: 0.8rem;
+  color: var(--colour-text-muted);
+}
+
+.rating__description {
+  color: var(--colour-text-muted);
+  font-style: italic;
+}
+
+.attachments__item .tag {
+  justify-self: start;
+  margin-left: 0;
+}
+
+.attachments__reason {
+  font-size: 0.85rem;
+  color: var(--colour-text-muted);
+}
+
+.image-gallery {
+  grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
+}
+
+/* Evidence sources */
+
+.evidence {
+  margin-top: var(--space-2);
+  font-size: 0.85rem;
+}
+
+.evidence summary {
+  cursor: pointer;
+  color: var(--colour-text-muted);
+}
+
+.evidence summary:hover {
+  color: var(--colour-text);
+}
+
+.evidence__list {
+  margin: var(--space-2) 0 0;
+  padding-left: var(--space-4);
+}
+
+.evidence__item {
+  display: flex;
+  flex-direction: column;
+  margin-bottom: var(--space-2);
+  overflow-wrap: anywhere;
+}
+
+.evidence__meta,
+.evidence__note {
+  color: var(--colour-text-muted);
+  font-size: 0.8rem;
+}
+
+/* Smaller screens */
+
+@media (max-width: 40rem) {
+  .weapon-detail__layout,
+  .ratings__item,
+  .attachments__item {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .weapon-card {
+    transition: none;
+  }
+
+  .weapon-card:hover {
+    transform: none;
+  }
 }

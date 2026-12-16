@@ -461,6 +461,6 @@ These decisions were made while writing the schema:
 
 These decisions were made while writing the catalogue API:
 
-- **Rating values that agree.** Two base-rating claims agree only when their presentation, displayed text, number and scale all match. The design compares presentation and displayed text. Comparing the number and scale as well is stricter, so ratings that look the same but sit on different scales are reported as varying rather than merged.
+- **Rating values that agree.** Two base-rating claims agree when their presentation and displayed text match, as the design specifies. Differing or unknown scales prevent numerical comparison but do not hide an otherwise agreed displayed rating. When agreeing claims record different numbers or scales, the API returns the displayed text with `scales_agree` set to false and no number or scale.
 - **Labels for stats and attachments.** A stat whose display name is not verified for the request is left out of a weapon's ratings, because it cannot be named. The same applies to attachments.
 - **Image evidence scope.** The image's own evidence is filtered by version and platform. Permission and attribution evidence is not, because permission to use an image does not depend on the game version.

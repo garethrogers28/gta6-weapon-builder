@@ -1,8 +1,9 @@
 # GTA 6 Weapon Builder
 
-Initial setup: a React homepage, a separate FastAPI health endpoint and an
-empty SQLite catalogue database. The homepage does not call the API yet. There
-is no weapon data.
+A React catalogue interface backed by a read-only FastAPI catalogue API and
+a SQLite database. The real catalogue is empty: no GTA 6 weapon data has been
+added yet, so the interface shows an empty-catalogue message. The
+customisation builder and weapon comparison are not built yet.
 
 ## Prerequisites
 
@@ -29,6 +30,22 @@ npm.cmd run dev -- --host 127.0.0.1 --port 5173 --strictPort
 
 Open [http://127.0.0.1:5173](http://127.0.0.1:5173). To check the production
 build, run `npm.cmd run build` from the frontend directory.
+
+The catalogue page needs the backend (below) to be running. If it is not,
+the page shows "Backend unavailable" with a **Try again** button.
+
+By default the frontend calls the backend at `http://127.0.0.1:8000`. To use a
+different address, copy `frontend\.env.example` to `frontend\.env.local` and
+change `VITE_API_BASE_URL`, then restart Vite. `.env.local` is not committed.
+
+The backend only accepts browser requests from `http://127.0.0.1:5173` and
+`http://localhost:5173` (`LOCAL_FRONTEND_ORIGINS` in
+[main.py](backend/app/main.py)). If you run Vite on another port, add that
+address to the list.
+
+Weapon images are shown only when the API says they are permitted. An image's
+`asset_ref` can be an `http` or `https` address, or a path such as
+`images/weapons/example.png`, which is served from `frontend\public`.
 
 ## Backend
 
