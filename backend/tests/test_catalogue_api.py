@@ -5,7 +5,7 @@ database with the catalogue loader, then sends real requests to the FastAPI
 application. Nothing here describes GTA 6.
 
 FastAPI's TestClient needs the httpx package, which is not installed. The
-send_get_request() helper calls the application directly instead, using the
+send_request() helper calls the application directly instead, using the
 ASGI interface that web servers such as Uvicorn use. This still exercises
 routing, query validation, error responses and response models.
 """
@@ -33,21 +33,25 @@ from app.services.evidence import (
 )
 
 
-def send_get_request(path, parameters=None, headers=None):
-    """Send a GET request to the application.
+def send_request(path, parameters=None, headers=None, method="GET", json_body=None):
+    """Send a request to the application.
 
     Returns (status code, decoded JSON body, response headers). Header names
-    are lower case.
+    are lower case. json_body, if given, is sent as a JSON request body.
     """
     query_string = urlencode(parameters or {})
     request_headers = [(b"host", b"testserver")]
+    body_bytes = b""
+    if json_body is not None:
+        body_bytes = json.dumps(json_body).encode()
+        request_headers.append((b"content-type", b"application/json"))
     for name, value in (headers or {}).items():
         request_headers.append((name.lower().encode(), value.encode()))
     scope = {
         "type": "http",
         "asgi": {"version": "3.0"},
         "http_version": "1.1",
-        "method": "GET",
+        "method": method,
         "scheme": "http",
         "path": path,
         "raw_path": path.encode(),
@@ -60,7 +64,7 @@ def send_get_request(path, parameters=None, headers=None):
     sent_messages = []
 
     async def receive():
-        return {"type": "http.request", "body": b"", "more_body": False}
+        return {"type": "http.request", "body": body_bytes, "more_body": False}
 
     async def send(message):
         sent_messages.append(message)
@@ -78,7 +82,10 @@ def send_get_request(path, parameters=None, headers=None):
     for message in sent_messages:
         if message["type"] == "http.response.body":
             body += message.get("body", b"")
-    return status_code, json.loads(body), response_headers
+    # A CORS preflight response is plain text, not JSON.
+    is_json = response_headers.get("content-type", "").startswith("application/json")
+    decoded_body = json.loads(body) if is_json else None
+    return status_code, decoded_body, response_headers
 
 
 class FictionalCatalogue:
@@ -195,6 +202,18 @@ class FictionalCatalogue:
         record = {"attachment_set_id": attachment_set_id, "finding": finding, "evidence_id": self.evidence_or_new(evidence)}
         return self.add("attachment_compatibility", record)
 
+    def effect(self, weapon_id, attachment_set_id, stat_id, effect_kind, evidence=None, **values):
+        """Add an attachment effect. values are its optional columns, such as change_value."""
+        record = {
+            "weapon_id": weapon_id,
+            "attachment_set_id": attachment_set_id,
+            "stat_id": stat_id,
+            "effect_kind": effect_kind,
+            "evidence_id": self.evidence_or_new(evidence),
+        }
+        record.update(values)
+        return self.add("attachment_effects", record)
+
 
 class CatalogueApiTestCase(unittest.TestCase):
     """Points the API at an empty temporary database for each test."""
@@ -217,7 +236,7 @@ class CatalogueApiTestCase(unittest.TestCase):
         load_catalogue(file_path, self.database_path)
 
     def get(self, path, expected_status=200, **parameters):
-        status_code, body, _ = send_get_request(path, parameters)
+        status_code, body, _ = send_request(path, parameters)
         self.assertEqual(status_code, expected_status, body)
         return body
 
@@ -244,12 +263,26 @@ class EmptyCatalogueTests(CatalogueApiTestCase):
 
 class CrossOriginTests(CatalogueApiTestCase):
     def test_the_local_frontend_is_allowed_to_read_the_catalogue(self):
-        _, _, headers = send_get_request("/catalogue/weapons", headers={"Origin": "http://127.0.0.1:5173"})
+        _, _, headers = send_request("/catalogue/weapons", headers={"Origin": "http://127.0.0.1:5173"})
         self.assertEqual(headers.get("access-control-allow-origin"), "http://127.0.0.1:5173")
 
     def test_other_websites_are_not_allowed(self):
-        _, _, headers = send_get_request("/catalogue/weapons", headers={"Origin": "https://example.invalid"})
+        _, _, headers = send_request("/catalogue/weapons", headers={"Origin": "https://example.invalid"})
         self.assertNotIn("access-control-allow-origin", headers)
+
+    def test_the_local_frontend_is_allowed_to_send_a_build_for_evaluation(self):
+        # Browsers send this "preflight" request before a JSON POST from another origin.
+        preflight_headers = {
+            "Origin": "http://127.0.0.1:5173",
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "content-type",
+        }
+        status_code, _, headers = send_request("/builds/evaluate", headers=preflight_headers, method="OPTIONS")
+
+        self.assertEqual(status_code, 200)
+        self.assertEqual(headers.get("access-control-allow-origin"), "http://127.0.0.1:5173")
+        self.assertIn("POST", headers.get("access-control-allow-methods"))
+        self.assertIn("content-type", headers.get("access-control-allow-headers").lower())
 
 
 class InvalidRequestTests(CatalogueApiTestCase):
@@ -613,7 +646,7 @@ class CategoryAndRatingTests(CatalogueApiTestCase):
         self.assertEqual(rating["value"]["display_text"], "5")
         self.assertEqual(len(rating["evidence"]), 2)
         # No scale is chosen between the sources, so the number cannot be compared.
-        self.assertFalse(rating["value"]["scales_agree"])
+        self.assertFalse(rating["value"]["numbers_and_scales_agree"])
         self.assertIsNone(rating["value"]["numeric_value"])
         self.assertIsNone(rating["value"]["scale_id"])
         self.assertFalse(rating["value"]["scale_verified"])
@@ -630,7 +663,7 @@ class CategoryAndRatingTests(CatalogueApiTestCase):
 
         self.assertTrue(rating["available"])
         self.assertEqual(rating["value"]["display_text"], "5")
-        self.assertFalse(rating["value"]["scales_agree"])
+        self.assertFalse(rating["value"]["numbers_and_scales_agree"])
         self.assertIsNone(rating["value"]["scale_id"])
 
     def test_sources_recording_the_same_scale_keep_their_number_and_scale(self):
@@ -643,7 +676,7 @@ class CategoryAndRatingTests(CatalogueApiTestCase):
 
         [rating] = self.get_weapon(weapon_id)["base_ratings"]
 
-        self.assertTrue(rating["value"]["scales_agree"])
+        self.assertTrue(rating["value"]["numbers_and_scales_agree"])
         self.assertEqual(rating["value"]["numeric_value"], "5")
         self.assertEqual(rating["value"]["scale_id"], scale_id)
         self.assertTrue(rating["value"]["scale_verified"])

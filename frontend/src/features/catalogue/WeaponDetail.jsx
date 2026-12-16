@@ -1,18 +1,12 @@
 import { getWeapon } from '../../api/catalogueClient.js';
 import { useApiData } from '../../api/useApiData.js';
+import { COMPATIBILITY_LABELS } from './compatibilityLabels.js';
 import EvidenceSources from './EvidenceSources.jsx';
+import RatingValue from './RatingValue.jsx';
 import RequestError from './RequestError.jsx';
 import StatusMessage from './StatusMessage.jsx';
 import UnavailableNotice from './UnavailableNotice.jsx';
 import WeaponImage from './WeaponImage.jsx';
-
-const COMPATIBILITY_LABELS = {
-  confirmed: 'Confirmed compatible',
-  unverified: 'Compatibility not verified',
-  unknown: 'Compatibility unknown',
-  incompatible: 'Not compatible',
-  conflicting_evidence: 'Conflicting evidence',
-};
 
 function ImageCredit({ image }) {
   if (!image.attribution) {
@@ -33,27 +27,6 @@ function ImageSources({ image }) {
       <EvidenceSources sources={[image.permission_evidence]} label="Permission to use" />
       {image.permission_terms && <p className="small-print">Usage terms: {image.permission_terms}</p>}
     </>
-  );
-}
-
-function RatingValue({ value }) {
-  // A "value" rating is the exact text the game shows. "bar" and
-  // "unavailable" ratings have no number, so their text describes what the
-  // game shows instead, and is styled differently from a real value.
-  if (value.presentation !== 'value') {
-    return <span className="rating__description">{value.display_text}</span>;
-  }
-
-  return (
-    <span className="rating__shown">
-      <span className="rating__value">{value.display_text}</span>
-      {!value.scales_agree && <span className="tag tag--warning">Sources record different scales</span>}
-      {value.scale_verified ? (
-        <span className="rating__scale">Scale: {value.scale_description}</span>
-      ) : (
-        <span className="tag tag--warning">Scale not verified</span>
-      )}
-    </span>
   );
 }
 
@@ -99,7 +72,7 @@ function Attachments({ attachments }) {
   );
 }
 
-function WeaponDetailContent({ weapon, scopeDescription }) {
+function WeaponDetailContent({ weapon, scopeDescription, onCustomise }) {
   const { name, category, main_image: mainImage } = weapon;
   const otherImages = weapon.images.filter((image) => !image.is_main);
   const imageAltText = name.available ? name.value : 'Weapon image';
@@ -117,6 +90,9 @@ function WeaponDetailContent({ weapon, scopeDescription }) {
           {category.available ? category.value.name : <UnavailableNotice reason={category.reason} />}
         </p>
         <EvidenceSources sources={category.evidence} label="Category sources" />
+        <button type="button" className="button weapon-detail__customise" onClick={onCustomise}>
+          Customise this weapon
+        </button>
       </header>
 
       <div className="weapon-detail__layout">
@@ -148,7 +124,7 @@ function WeaponDetailContent({ weapon, scopeDescription }) {
 
       <section className="panel" aria-labelledby="weapon-attachments-heading">
         <h3 id="weapon-attachments-heading">Attachments</h3>
-        <p className="muted">Selecting attachments will be possible once the builder is added.</p>
+        <p className="muted">Attachments confirmed as compatible can be selected in the builder.</p>
         <Attachments attachments={weapon.attachments} />
       </section>
 
@@ -172,7 +148,7 @@ function WeaponDetailContent({ weapon, scopeDescription }) {
   );
 }
 
-export default function WeaponDetail({ weaponId, versionId, platformId, scopeDescription, onBack }) {
+export default function WeaponDetail({ weaponId, versionId, platformId, scopeDescription, onBack, onCustomise }) {
   const weapon = useApiData(
     (signal) => getWeapon(weaponId, { versionId, platformId }, signal),
     [weaponId, versionId, platformId],
@@ -191,7 +167,9 @@ export default function WeaponDetail({ weaponId, versionId, platformId, scopeDes
   } else if (weapon.status === 'error') {
     content = <RequestError error={weapon.error} onRetry={weapon.retry} />;
   } else {
-    content = <WeaponDetailContent weapon={weapon.data} scopeDescription={scopeDescription} />;
+    content = (
+      <WeaponDetailContent weapon={weapon.data} scopeDescription={scopeDescription} onCustomise={onCustomise} />
+    );
   }
 
   return (

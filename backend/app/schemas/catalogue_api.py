@@ -82,7 +82,7 @@ class RatingValue(BaseModel):
     # False when the agreeing sources record different numbers or scales. The
     # displayed text is still shown, but numeric_value and scale_id are null,
     # so the rating cannot be compared or used in a calculation.
-    scales_agree: bool
+    numbers_and_scales_agree: bool
     # False when there is no scale or its evidence is not verified for this
     # request. The number can still be displayed, labelled "Scale not verified".
     scale_verified: bool

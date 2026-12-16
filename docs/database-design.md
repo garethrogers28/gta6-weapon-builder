@@ -428,7 +428,7 @@ These rules span several rows or tables, or depend on today's date, which SQLite
 
 ### Checked by the backend for each request
 
-These rules are implemented in `backend/app/services/evidence.py` and `backend/app/services/catalogue.py`, and used by the read-only catalogue API described in [catalogue-api.md](catalogue-api.md). Build evaluation, combinations, calculations and comparisons are not implemented yet.
+These rules are implemented in `backend/app/services/evidence.py`, `backend/app/services/catalogue.py` and `backend/app/services/builds.py`. They are used by the read-only catalogue API described in [catalogue-api.md](catalogue-api.md) and by build evaluation, described in [builds-api.md](builds-api.md). Comparisons are not implemented yet.
 
 - Version and platform filtering.
 - Conflict detection.
@@ -461,6 +461,15 @@ These decisions were made while writing the schema:
 
 These decisions were made while writing the catalogue API:
 
-- **Rating values that agree.** Two base-rating claims agree when their presentation and displayed text match, as the design specifies. Differing or unknown scales prevent numerical comparison but do not hide an otherwise agreed displayed rating. When agreeing claims record different numbers or scales, the API returns the displayed text with `scales_agree` set to false and no number or scale.
+- **Rating values that agree.** Two base-rating claims agree when their presentation and displayed text match, as the design specifies. Differing or unknown scales prevent numerical comparison but do not hide an otherwise agreed displayed rating. When agreeing claims record different numbers or scales, the API returns the displayed text with `numbers_and_scales_agree` set to false and no number or scale.
 - **Labels for stats and attachments.** A stat whose display name is not verified for the request is left out of a weapon's ratings, because it cannot be named. The same applies to attachments.
 - **Image evidence scope.** The image's own evidence is filtered by version and platform. Permission and attribution evidence is not, because permission to use an image does not depend on the game version.
+
+These decisions were made while writing build evaluation:
+
+- **Effects that agree.** Two effect claims for the same set and stat agree when their effect kind and displayed text match, the same rule used for base ratings. An agreed numeric change is shown even when its sources record different numbers, scales, methods or base ratings, but it is then not used in a calculation.
+- **Effects tied to a base rating.** An `unchanged` effect, and a calculated `numeric_change`, are used only when the base rating they were recorded against is one of the sources for the base rating currently shown. An effect recorded against a base rating that has since been rejected is not applied to its replacement. The `base_rating_id` of a `final_rating` is not needed to display it.
+- **Method evidence.** When several sources support a change, every one of their method evidence records must be verified for the method to count as established.
+- **Calculated values.** A calculated rating has no `display_value`, because the game does not display it. It is calculated with Python's `Decimal`, and is reported as unavailable if the result would need rounding.
+- **Invalid builds.** An incompatible combination is a valid request, so it returns `200` with `build_valid` set to false and every stat unavailable, rather than an error. The frontend shows it as "Not a valid build".
+- **Selection limit.** A request may select at most 50 attachments. This is a request-size safeguard, not a claim about the game.

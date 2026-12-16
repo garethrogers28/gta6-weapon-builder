@@ -1,9 +1,9 @@
 # GTA 6 Weapon Builder
 
-A React catalogue interface backed by a read-only FastAPI catalogue API and
-a SQLite database. The real catalogue is empty: no GTA 6 weapon data has been
-added yet, so the interface shows an empty-catalogue message. The
-customisation builder and weapon comparison are not built yet.
+A React catalogue and customisation builder, backed by a FastAPI API and a
+SQLite database. The real catalogue is empty: no GTA 6 weapon data has been
+added yet, so the interface shows an empty-catalogue message. Side-by-side
+build comparison is not built yet.
 
 ## Prerequisites
 
@@ -33,6 +33,12 @@ build, run `npm.cmd run build` from the frontend directory.
 
 The catalogue page needs the backend (below) to be running. If it is not,
 the page shows "Backend unavailable" with a **Try again** button.
+
+To customise a weapon, open it from the catalogue and choose **Customise this
+weapon**. Only attachments confirmed as compatible can be selected. Every
+change of selection is sent to the backend, which decides what the evidence
+establishes; the frontend does no calculations. Selections are kept only in
+memory, so they are cleared when you leave the builder or reload the page.
 
 By default the frontend calls the backend at `http://127.0.0.1:8000`. To use a
 different address, copy `frontend\.env.example` to `frontend\.env.local` and
@@ -118,3 +124,7 @@ It reads `backend\catalogue.db`, so initialise the database first. With an
 empty catalogue, every list endpoint returns `[]`. The endpoints, query
 parameters and responses are described in
 [docs/catalogue-api.md](docs/catalogue-api.md).
+
+Builds are evaluated by `POST /builds/evaluate`, which the builder uses. It
+also reads `backend\catalogue.db` and never saves anything. It is described in
+[docs/builds-api.md](docs/builds-api.md).

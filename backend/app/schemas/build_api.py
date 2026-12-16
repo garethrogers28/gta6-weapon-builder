@@ -1,0 +1,99 @@
+"""Pydantic models for evaluating a customised build.
+
+A build is never saved. The frontend sends the current selections, and the
+backend returns what the evidence establishes about the result.
+"""
+
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from app.schemas.catalogue_api import AttachmentOption, BaseRatingField, EvidenceSource, RatingValue
+
+# A limit on the request size, not a claim about the game. It stops an
+# unreasonably large request from being processed.
+MAXIMUM_SELECTED_ATTACHMENTS = 50
+
+
+class BuildEvaluationRequest(BaseModel):
+    # extra="forbid" rejects misspelt fields instead of ignoring them.
+    # strict=True stops values being converted, so "5" is not accepted as 5.
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    weapon_id: int
+    attachment_ids: list[int] = Field(default_factory=list, max_length=MAXIMUM_SELECTED_ATTACHMENTS)
+    version_id: int | None = None
+    platform_id: int | None = None
+
+    @field_validator("attachment_ids")
+    @classmethod
+    def reject_duplicate_attachments(cls, attachment_ids: list[int]) -> list[int]:
+        # A duplicate is reported rather than dropped, because it suggests the
+        # frontend's selection is not what the user intended.
+        seen = set()
+        for attachment_id in attachment_ids:
+            if attachment_id in seen:
+                raise ValueError(f"attachment {attachment_id} was selected more than once")
+            seen.add(attachment_id)
+        return attachment_ids
+
+
+class CombinationStatus(BaseModel):
+    status: Literal[
+        "no_attachments",
+        "single_attachment",
+        "combination_verified",
+        "combination_not_verified",
+        "combination_not_possible",
+    ]
+    label: str
+    # Why a combination is not verified, for example "Not yet reviewed".
+    reason: str | None
+    # Compatibility evidence for the exact set that was selected.
+    evidence: list[EvidenceSource]
+
+
+class DisplayedChange(BaseModel):
+    """A change the game or an official source displays, shown exactly as recorded."""
+
+    display_text: str
+    # False when the agreeing sources record different numbers, scales,
+    # methods or base ratings. The text is still shown, but nothing is
+    # chosen between them, so the change cannot be used in a calculation.
+    details_agree: bool
+    change_value: str | None
+    scale_id: int | None
+    scale_verified: bool
+    scale_description: str | None
+    calculation_method: Literal["add_to_base"] | None
+    method_verified: bool
+    method_evidence: list[EvidenceSource]
+
+
+class EvaluatedRating(BaseModel):
+    stat_id: int
+    stat_name: str
+    base_rating: BaseRatingField
+    available: bool
+    value: RatingValue | None
+    # How the value was obtained:
+    #   base_rating           - no attachments, or a verified "unchanged" effect
+    #   recorded_final_rating - the rating the game displays with the set fitted
+    #   calculated            - worked out from a verified change and method;
+    #                           never displayed by the game itself
+    value_source: Literal["base_rating", "recorded_final_rating", "calculated"] | None
+    reason: str | None
+    effect_kind: Literal["final_rating", "numeric_change", "unchanged", "unknown"] | None
+    displayed_change: DisplayedChange | None
+    # The effect's evidence, or the base rating's evidence when no
+    # attachments are selected.
+    evidence: list[EvidenceSource]
+
+
+class BuildEvaluation(BaseModel):
+    weapon_id: int
+    selected_attachments: list[AttachmentOption]
+    combination: CombinationStatus
+    # False when the evidence shows the combination is not possible in game.
+    build_valid: bool
+    ratings: list[EvaluatedRating]

@@ -1,4 +1,4 @@
-// Functions for reading the backend's catalogue API.
+// Functions for calling the backend's catalogue and build APIs.
 //
 // The backend decides what is verified. These functions only send requests
 // and report failures; they never change or fill in the data they receive.
@@ -24,9 +24,12 @@ async function readErrorDetail(response) {
   try {
     const body = await response.json();
     // FastAPI sends a text "detail" for our own errors, and a list of
-    // problems for invalid parameters. Only the text form is shown as is.
+    // problems, each with a "msg", when a request is badly formed.
     if (typeof body.detail === 'string') {
       return body.detail;
+    }
+    if (Array.isArray(body.detail)) {
+      return body.detail.map((problem) => problem.msg).join('; ');
     }
   } catch {
     // The error response was not JSON, so fall back to the status code below.
@@ -34,19 +37,11 @@ async function readErrorDetail(response) {
   return `The request failed with status ${response.status}.`;
 }
 
-async function getJson(path, parameters, signal) {
-  const url = new URL(API_BASE_URL + path);
-  for (const [name, value] of Object.entries(parameters)) {
-    // Empty filters are left out rather than sent as empty values, which the
-    // backend would reject.
-    if (value !== '' && value !== null && value !== undefined) {
-      url.searchParams.set(name, value);
-    }
-  }
-
+// Sends a request and returns the decoded JSON response, or throws an ApiError.
+async function requestJson(url, options) {
   let response;
   try {
-    response = await fetch(url, { signal });
+    response = await fetch(url, options);
   } catch (error) {
     if (error.name === 'AbortError') {
       throw error;
@@ -60,6 +55,27 @@ async function getJson(path, parameters, signal) {
     throw new ApiError(await readErrorDetail(response), { status: response.status });
   }
   return response.json();
+}
+
+function getJson(path, parameters, signal) {
+  const url = new URL(API_BASE_URL + path);
+  for (const [name, value] of Object.entries(parameters)) {
+    // Empty filters are left out rather than sent as empty values, which the
+    // backend would reject.
+    if (value !== '' && value !== null && value !== undefined) {
+      url.searchParams.set(name, value);
+    }
+  }
+  return requestJson(url, { signal });
+}
+
+function postJson(path, body, signal) {
+  return requestJson(API_BASE_URL + path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+    signal,
+  });
 }
 
 export function getWeapons({ search, categoryId, versionId, platformId }, signal) {
@@ -88,4 +104,23 @@ export function getVersions(signal) {
 
 export function getPlatforms(signal) {
   return getJson('/catalogue/platforms', {}, signal);
+}
+
+// Filter values are text, because that is what form fields use. The backend
+// accepts only numbers, so they are converted here. Empty means "not chosen".
+function toOptionalNumber(value) {
+  return value === '' || value === null || value === undefined ? null : Number(value);
+}
+
+export function evaluateBuild({ weaponId, attachmentIds, versionId, platformId }, signal) {
+  return postJson(
+    '/builds/evaluate',
+    {
+      weapon_id: weaponId,
+      attachment_ids: attachmentIds,
+      version_id: toOptionalNumber(versionId),
+      platform_id: toOptionalNumber(platformId),
+    },
+    signal,
+  );
 }

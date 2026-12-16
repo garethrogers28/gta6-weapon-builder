@@ -1,0 +1,194 @@
+# Builds API
+
+`POST /builds/evaluate` works out what the evidence establishes about a
+customised weapon. It applies the rules in
+[database-design.md](database-design.md). Builds are never saved: the frontend
+sends the current selections each time, and nothing is written to the
+database.
+
+Start the backend as described in the [README](../README.md). The interactive
+docs at `http://127.0.0.1:8000/docs` describe the same request and response.
+
+## Request
+
+```json
+{
+  "weapon_id": 1,
+  "attachment_ids": [3, 7],
+  "version_id": null,
+  "platform_id": null
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `weapon_id` | Required. A weapon confirmed for the request, as listed by `GET /catalogue/weapons`. |
+| `attachment_ids` | The selected attachments, in any order. Optional; an empty list means no attachments. At most 50, as a request-size safeguard, not a claim about the game. |
+| `version_id` | Optional. Only use evidence that applies to this game version. |
+| `platform_id` | Optional. Only use evidence that applies to this platform. |
+
+Values must be whole numbers, not text: `"5"` is rejected. Unrecognised
+fields are rejected, so a misspelt field is reported rather than ignored.
+
+Each selected attachment must be **individually selectable**: its own set
+for this weapon must be confirmed compatible for the request. These are the
+attachments marked `"selectable": true` in `GET /catalogue/weapons/{weapon_id}`.
+
+## Errors
+
+| Status | When |
+|---|---|
+| `404` | `weapon_id` is not a confirmed weapon for the request. |
+| `422` | The request is badly formed; an attachment is selected more than once; `version_id` or `platform_id` is not a verified id; or an attachment is unknown or not individually selectable. Selections are never silently dropped. |
+| `503` | The database has not been created. |
+
+Our own errors have a text `detail`. Badly formed requests use FastAPI's list
+form, for example:
+
+```json
+{ "detail": [{ "loc": ["body", "attachment_ids"], "msg": "Value error, attachment 3 was selected more than once", "type": "value_error" }] }
+```
+
+## Combination status
+
+Every response has a `combination` describing the selected attachments as a
+whole:
+
+| `status` | `label` | Meaning |
+|---|---|---|
+| `no_attachments` | No attachments selected | The base ratings are shown. |
+| `single_attachment` | Confirmed compatible | One individually confirmed attachment. |
+| `combination_verified` | Combination verified | Verified evidence confirms this exact set of attachments is compatible. |
+| `combination_not_verified` | Combination not verified | Each attachment is confirmed individually, but this exact combination is not. `reason` says why, for example "No compatibility record for this exact combination", "Not yet reviewed" or "Values vary or conflict". |
+| `combination_not_possible` | Not possible in game | Verified evidence shows this exact combination is incompatible. |
+
+The combination's `evidence` is the compatibility evidence for the exact set,
+when there is a set.
+
+`build_valid` is `false` only for `combination_not_possible`. An unverified
+combination can still be explored, but none of its stats are available.
+
+## Ratings
+
+There is one entry in `ratings` for each of the weapon's stats, in the same
+order as the weapon's base ratings. Each entry has:
+
+- `base_rating`: the base rating, exactly as `GET /catalogue/weapons/{weapon_id}` returns it.
+- `available`, `value` and `reason`: the rating with the selected attachments.
+- `value_source`, which says where the value came from:
+  - `base_rating`: no attachments are selected, or a verified effect says the stat is unchanged.
+  - `recorded_final_rating`: the rating a source records with these attachments fitted.
+  - `calculated`: the backend added a verified change to the base rating. The game itself does not display this number, so `display_value` is `null`.
+- `effect_kind`: the kind of effect used, or `null`.
+- `displayed_change`: for a `numeric_change` effect, the change exactly as a source records it, with whether its scale and calculation method are verified. It is shown even when it cannot be applied.
+- `evidence`: the effect's sources, or the base rating's sources when no attachments are selected.
+
+### How each rating is worked out
+
+| Situation | Result |
+|---|---|
+| No attachments selected | The base rating. |
+| `combination_not_possible` | Data unavailable: "Not possible in game". |
+| `combination_not_verified` | Data unavailable: "Combination not verified". Individual effects are never added together. |
+| No effect recorded for the exact set | Data unavailable: "Effect not yet researched". A missing effect never means unchanged. |
+| An effect of kind `unknown` | Data unavailable: "Effect reviewed; not established". |
+| An effect that is unreviewed, disputed, conflicting or scoped to another version or platform | Data unavailable, with the evidence reason. |
+| `final_rating` | The recorded rating, exactly as displayed. |
+| `unchanged` | The base rating, but only when the base rating is verified and the effect was recorded against a base rating that is currently verified. |
+| `numeric_change` | Calculated only when every rule below is met. Otherwise Data unavailable, with the displayed change still shown. |
+
+A change is added to the base rating only when:
+
+1. All the sources for the change record the same number, scale, method and base rating. Otherwise: "Sources record different changes, scales, methods or base ratings".
+2. The change's scale is verified. Otherwise: "Scale not verified".
+3. The calculation method (`add_to_base`) is recorded and its evidence is verified. Otherwise: "Calculation method not established".
+4. The base rating is verified. Otherwise: "Base rating not verified".
+5. The base rating is a number on the same verified scale, with its sources agreeing on the number and scale. Otherwise: "Base rating is not a verified number on the same scale".
+6. The change was recorded against a base rating that is currently verified. Otherwise: "Effect was recorded against a base rating that is not currently verified".
+7. The result can be worked out exactly with Python's `Decimal`. Otherwise: "The result cannot be calculated exactly".
+
+## Example response
+
+A single attachment whose verified change of `+1.25` is added to a base
+rating of `12.50`. The values are fictional, and evidence lists are shortened
+to `[…]`. Each evidence entry has the shape shown in
+[catalogue-api.md](catalogue-api.md).
+
+```json
+{
+  "weapon_id": 1,
+  "selected_attachments": [
+    {
+      "attachment_id": 3,
+      "name": "Fictional Grip",
+      "compatibility": "confirmed",
+      "selectable": true,
+      "reason": null,
+      "name_evidence": […],
+      "compatibility_evidence": […]
+    }
+  ],
+  "combination": {
+    "status": "single_attachment",
+    "label": "Confirmed compatible",
+    "reason": null,
+    "evidence": […]
+  },
+  "build_valid": true,
+  "ratings": [
+    {
+      "stat_id": 1,
+      "stat_name": "Fictional Damage",
+      "base_rating": {
+        "stat_id": 1,
+        "stat_name": "Fictional Damage",
+        "available": true,
+        "value": {
+          "presentation": "value",
+          "display_text": "12.50",
+          "display_value": "12.50",
+          "numeric_value": "12.50",
+          "scale_id": 1,
+          "numbers_and_scales_agree": true,
+          "scale_verified": true,
+          "scale_description": "Fictional 0-100 scale"
+        },
+        "reason": null,
+        "evidence": […]
+      },
+      "available": true,
+      "value": {
+        "presentation": "value",
+        "display_text": "13.75",
+        "display_value": null,
+        "numeric_value": "13.75",
+        "scale_id": 1,
+        "numbers_and_scales_agree": true,
+        "scale_verified": true,
+        "scale_description": "Fictional 0-100 scale"
+      },
+      "value_source": "calculated",
+      "reason": null,
+      "effect_kind": "numeric_change",
+      "displayed_change": {
+        "display_text": "+1.25",
+        "details_agree": true,
+        "change_value": "1.25",
+        "scale_id": 1,
+        "scale_verified": true,
+        "scale_description": "Fictional 0-100 scale",
+        "calculation_method": "add_to_base",
+        "method_verified": true,
+        "method_evidence": […]
+      },
+      "evidence": […]
+    }
+  ]
+}
+```
+
+## Browser access (CORS)
+
+The local Vite development addresses may send this `POST` request with a
+`Content-Type: application/json` header. See "Browser access (CORS)" in
+[catalogue-api.md](catalogue-api.md).

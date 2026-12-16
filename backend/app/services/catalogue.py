@@ -7,6 +7,7 @@ why they are unavailable.
 """
 
 import sqlite3
+from dataclasses import dataclass
 
 from app.schemas.catalogue_api import (
     AttachmentOption,
@@ -347,10 +348,10 @@ def describe_rating_value(
         if number_and_scale not in distinct_numbers_and_scales:
             distinct_numbers_and_scales.append(number_and_scale)
 
-    scales_agree = len(distinct_numbers_and_scales) == 1
+    numbers_and_scales_agree = len(distinct_numbers_and_scales) == 1
     numeric_value = None
     scale_id = None
-    if scales_agree:
+    if numbers_and_scales_agree:
         numeric_value, scale_id = distinct_numbers_and_scales[0]
 
     if presentation == "value":
@@ -377,7 +378,7 @@ def describe_rating_value(
         display_value=display_value,
         numeric_value=numeric_value,
         scale_id=scale_id,
-        scales_agree=scales_agree,
+        numbers_and_scales_agree=numbers_and_scales_agree,
         scale_verified=scale_verified,
         scale_description=scale_description,
     )
@@ -535,6 +536,34 @@ def describe_attachment_option(
     attachment_set_id: int,
     request: ScopeRequest,
 ) -> AttachmentOption:
+    compatibility = resolve_set_compatibility(connection, attachment_set_id, request)
+    return AttachmentOption(
+        attachment_id=attachment_id,
+        name=name,
+        compatibility=compatibility.status,
+        selectable=compatibility.status == "confirmed",
+        reason=compatibility.reason,
+        name_evidence=[describe_evidence(name_evidence)],
+        compatibility_evidence=describe_evidence_list(compatibility.evidence),
+    )
+
+
+@dataclass
+class SetCompatibility:
+    status: str
+    reason: str | None
+    evidence: list[Evidence]
+
+
+def resolve_set_compatibility(
+    connection: sqlite3.Connection, attachment_set_id: int, request: ScopeRequest
+) -> SetCompatibility:
+    """Work out what the evidence establishes about whether an exact attachment set fits.
+
+    Used for single attachments and for combinations, so both follow the
+    same rules. The status is one of "confirmed", "unverified", "unknown",
+    "incompatible" or "conflicting_evidence".
+    """
     claims = []
     rows = connection.execute(
         "SELECT finding, evidence_id FROM attachment_compatibility WHERE attachment_set_id = ? ORDER BY id",
@@ -546,27 +575,19 @@ def describe_attachment_option(
     resolution = resolve_claims(claims, request)
 
     if resolution.value_found:
-        compatibility = COMPATIBILITY_BY_FINDING[resolution.value]
+        status = COMPATIBILITY_BY_FINDING[resolution.value]
         reason = REASON_BY_FINDING[resolution.value]
     elif resolution.reason in CONFLICT_REASONS:
-        compatibility = "conflicting_evidence"
+        status = "conflicting_evidence"
         reason = resolution.reason
     elif has_unverified_compatible_claim(claims, request):
-        compatibility = "unverified"
+        status = "unverified"
         reason = resolution.reason
     else:
-        compatibility = "unknown"
+        status = "unknown"
         reason = resolution.reason
 
-    return AttachmentOption(
-        attachment_id=attachment_id,
-        name=name,
-        compatibility=compatibility,
-        selectable=compatibility == "confirmed",
-        reason=reason,
-        name_evidence=[describe_evidence(name_evidence)],
-        compatibility_evidence=describe_evidence_list(resolution.evidence),
-    )
+    return SetCompatibility(status=status, reason=reason, evidence=resolution.evidence)
 
 
 def has_unverified_compatible_claim(claims: list[Claim], request: ScopeRequest) -> bool:

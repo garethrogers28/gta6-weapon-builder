@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { getCategories, getPlatforms, getVersions, getWeapons } from './api/catalogueClient.js';
 import { useApiData } from './api/useApiData.js';
+import WeaponBuilder from './features/builder/WeaponBuilder.jsx';
 import CatalogueFilters from './features/catalogue/CatalogueFilters.jsx';
 import WeaponDetail from './features/catalogue/WeaponDetail.jsx';
 import WeaponResults from './features/catalogue/WeaponResults.jsx';
@@ -26,6 +27,8 @@ export default function App() {
   const [versionId, setVersionId] = useState('');
   const [platformId, setPlatformId] = useState('');
   const [selectedWeaponId, setSelectedWeaponId] = useState(null);
+  // True while the selected weapon is open in the customisation builder.
+  const [isCustomising, setIsCustomising] = useState(false);
 
   useEffect(() => {
     const timer = setTimeout(() => setSearch(searchText.trim()), SEARCH_DELAY_MILLISECONDS);
@@ -75,6 +78,12 @@ export default function App() {
 
   function openWeapon(weaponId) {
     setSelectedWeaponId(weaponId);
+    setIsCustomising(false);
+    window.scrollTo(0, 0);
+  }
+
+  function openBuilder() {
+    setIsCustomising(true);
     window.scrollTo(0, 0);
   }
 
@@ -94,7 +103,7 @@ export default function App() {
       </header>
 
       <main className="app-main">
-        {selectedWeaponId === null ? (
+        {selectedWeaponId === null && (
           <>
             <CatalogueFilters
               searchText={searchText}
@@ -118,13 +127,24 @@ export default function App() {
               onSelectWeapon={openWeapon}
             />
           </>
-        ) : (
+        )}
+        {selectedWeaponId !== null && !isCustomising && (
           <WeaponDetail
             weaponId={selectedWeaponId}
             versionId={versionId}
             platformId={platformId}
             scopeDescription={scopeDescription}
             onBack={() => setSelectedWeaponId(null)}
+            onCustomise={openBuilder}
+          />
+        )}
+        {selectedWeaponId !== null && isCustomising && (
+          <WeaponBuilder
+            weaponId={selectedWeaponId}
+            versionId={versionId}
+            platformId={platformId}
+            scopeDescription={scopeDescription}
+            onBack={() => setIsCustomising(false)}
           />
         )}
       </main>

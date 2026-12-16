@@ -15,9 +15,15 @@ export function useApiData(loadData, dependencies) {
     setResult({ status: 'loading', data: null, error: null });
 
     loadData(controller.signal)
-      .then((data) => setResult({ status: 'success', data, error: null }))
+      .then((data) => {
+        // A response can finish arriving just as it is cancelled, so it is
+        // checked again here before it is shown.
+        if (!controller.signal.aborted) {
+          setResult({ status: 'success', data, error: null });
+        }
+      })
       .catch((error) => {
-        if (error.name !== 'AbortError') {
+        if (error.name !== 'AbortError' && !controller.signal.aborted) {
           setResult({ status: 'error', data: null, error });
         }
       });
