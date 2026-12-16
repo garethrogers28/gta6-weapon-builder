@@ -2,8 +2,7 @@
 
 A React catalogue and customisation builder, backed by a FastAPI API and a
 SQLite database. The real catalogue is empty: no GTA 6 weapon data has been
-added yet, so the interface shows an empty-catalogue message. Side-by-side
-build comparison is not built yet.
+added yet, so the interface shows an empty-catalogue message.
 
 ## Prerequisites
 
@@ -39,6 +38,18 @@ weapon**. Only attachments confirmed as compatible can be selected. Every
 change of selection is sent to the backend, which decides what the evidence
 establishes; the frontend does no calculations. Selections are kept only in
 memory, so they are cleared when you leave the builder or reload the page.
+
+For a side-by-side comparison, choose the game version and platform on the
+catalogue page, then select **Compare builds**. Both selectors list all weapons
+confirmed for that context, regardless of catalogue search or category.
+Choose the same weapon twice or two different weapons. Change attachments
+independently, use **Reset selections** to clear one side's attachments, or
+choose another weapon to replace that side. Leaving the view clears both builds.
+
+Each stat shows the calculated difference **A minus B** when supported.
+A positive difference means A has the larger number, not necessarily the
+better rating. Only verified directions allow a better rating to be highlighted.
+There is no overall winner.
 
 By default the frontend calls the backend at `http://127.0.0.1:8000`. To use a
 different address, copy `frontend\.env.example` to `frontend\.env.local` and
@@ -125,6 +136,6 @@ empty catalogue, every list endpoint returns `[]`. The endpoints, query
 parameters and responses are described in
 [docs/catalogue-api.md](docs/catalogue-api.md).
 
-Builds are evaluated by `POST /builds/evaluate`, which the builder uses. It
-also reads `backend\catalogue.db` and never saves anything. It is described in
+`POST /builds/evaluate` and `POST /builds/compare` read the catalogue without
+saving either build. See
 [docs/builds-api.md](docs/builds-api.md).

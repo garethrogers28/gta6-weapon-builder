@@ -38,7 +38,7 @@ function describeValueSource(rating) {
   return null;
 }
 
-function AttachmentPicker({ attachments, selectedIds, onToggle, onReset }) {
+export function AttachmentPicker({ attachments, selectedIds, onToggle, onReset }) {
   if (attachments.length === 0) {
     return <p className="muted">No verified attachments are recorded for this weapon.</p>;
   }
@@ -77,7 +77,7 @@ function AttachmentPicker({ attachments, selectedIds, onToggle, onReset }) {
   );
 }
 
-function CombinationBanner({ combination }) {
+export function CombinationBanner({ combination }) {
   const display = COMBINATION_DISPLAY[combination.status];
   return (
     <div className={`combination combination--${display.tone}`} role={display.tone === 'error' ? 'alert' : 'status'}>
@@ -107,6 +107,18 @@ function DisplayedChange({ change }) {
   );
 }
 
+export function EvaluatedValue({ rating }) {
+  const valueSource = describeValueSource(rating);
+  return (
+    <>
+      {rating.available ? <RatingValue value={rating.value} /> : <UnavailableNotice reason={rating.reason} />}
+      {valueSource && <span className="build-ratings__source">{valueSource}</span>}
+      {rating.displayed_change && <DisplayedChange change={rating.displayed_change} />}
+      <EvidenceSources sources={rating.evidence} label={rating.effect_kind ? 'Effect sources' : 'Sources'} />
+    </>
+  );
+}
+
 function EvaluatedRatings({ ratings, hasAttachments }) {
   if (ratings.length === 0) {
     return <p className="muted">No verified stats are recorded for this weapon.</p>;
@@ -115,7 +127,6 @@ function EvaluatedRatings({ ratings, hasAttachments }) {
   return (
     <ul className="build-ratings">
       {ratings.map((rating) => {
-        const valueSource = describeValueSource(rating);
         return (
           <li key={rating.stat_id} className="build-ratings__item">
             <span className="ratings__name">{rating.stat_name}</span>
@@ -131,10 +142,7 @@ function EvaluatedRatings({ ratings, hasAttachments }) {
             {hasAttachments && (
               <div className="build-ratings__column">
                 <span className="field-label">With attachments</span>
-                {rating.available ? <RatingValue value={rating.value} /> : <UnavailableNotice reason={rating.reason} />}
-                {valueSource && <span className="build-ratings__source">{valueSource}</span>}
-                {rating.displayed_change && <DisplayedChange change={rating.displayed_change} />}
-                <EvidenceSources sources={rating.evidence} label="Effect sources" />
+                <EvaluatedValue rating={rating} />
               </div>
             )}
           </li>

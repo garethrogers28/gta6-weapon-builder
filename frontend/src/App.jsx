@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { getCategories, getPlatforms, getVersions, getWeapons } from './api/catalogueClient.js';
 import { useApiData } from './api/useApiData.js';
 import WeaponBuilder from './features/builder/WeaponBuilder.jsx';
+import BuildComparison from './features/builder/BuildComparison.jsx';
 import CatalogueFilters from './features/catalogue/CatalogueFilters.jsx';
 import WeaponDetail from './features/catalogue/WeaponDetail.jsx';
 import WeaponResults from './features/catalogue/WeaponResults.jsx';
@@ -29,6 +30,7 @@ export default function App() {
   const [selectedWeaponId, setSelectedWeaponId] = useState(null);
   // True while the selected weapon is open in the customisation builder.
   const [isCustomising, setIsCustomising] = useState(false);
+  const [isComparing, setIsComparing] = useState(false);
 
   useEffect(() => {
     const timer = setTimeout(() => setSearch(searchText.trim()), SEARCH_DELAY_MILLISECONDS);
@@ -103,7 +105,15 @@ export default function App() {
       </header>
 
       <main className="app-main">
-        {selectedWeaponId === null && (
+        {isComparing && (
+          <BuildComparison
+            versionId={versionId}
+            platformId={platformId}
+            scopeDescription={scopeDescription}
+            onBack={() => setIsComparing(false)}
+          />
+        )}
+        {selectedWeaponId === null && !isComparing && (
           <>
             <CatalogueFilters
               searchText={searchText}
@@ -120,6 +130,9 @@ export default function App() {
               hasFilters={hasFilters}
               onClear={clearFilters}
             />
+            <button type="button" className="button back-button" onClick={() => setIsComparing(true)}>
+              Compare builds
+            </button>
             <WeaponResults
               weapons={{ ...weapons, retry: retryEverything }}
               hasFilters={hasFilters}

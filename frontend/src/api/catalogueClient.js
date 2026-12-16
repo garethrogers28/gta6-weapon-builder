@@ -124,3 +124,12 @@ export function evaluateBuild({ weaponId, attachmentIds, versionId, platformId }
     signal,
   );
 }
+
+export function compareBuilds(buildA, buildB, { versionId, platformId }, signal) {
+  return postJson('/builds/compare', {
+    build_a: buildA,
+    build_b: buildB,
+    version_id: toOptionalNumber(versionId),
+    platform_id: toOptionalNumber(platformId),
+  }, signal);
+}

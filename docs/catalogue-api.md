@@ -243,7 +243,7 @@ Bars are never turned into numbers. `numeric_value` is given only when the
 game shows a number. A number can be displayed whenever its rating is
 verified. It can be compared or used in a calculation only when
 `scale_verified` is `true`, and the frontend should label it "Scale not
-verified" otherwise. This API does not compare or calculate anything yet.
+verified" otherwise, unless the sources disagree as described below.
 
 Verified sources agree on a rating when they record the same presentation and
 displayed text. A difference in scale, or a missing scale, does not hide an
@@ -281,5 +281,5 @@ are left out. The list is in alphabetical order.
 | `unknown` | `false` | No applicable verified claim, or the reason is `Compatibility reviewed; not established` |
 | `conflicting_evidence` | `false` | Verified sources disagree. The reason is one of the conflict reasons above. |
 
-Only `confirmed` attachments can be selected. Attachment effects,
-combinations and comparisons are not part of this API yet.
+Only `confirmed` attachments can be selected. The [builds API](builds-api.md)
+evaluates effects, checks combinations and compares builds.

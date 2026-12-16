@@ -187,6 +187,50 @@ to `[…]`. Each evidence entry has the shape shown in
 }
 ```
 
+## Compare two builds
+
+`POST /builds/compare` accepts two selections and **one** optional game version
+and platform. For example, using fictional IDs:
+
+```json
+{
+  "build_a": {"weapon_id": 1, "attachment_ids": [3]},
+  "build_b": {"weapon_id": 1, "attachment_ids": []},
+  "version_id": null,
+  "platform_id": null
+}
+```
+
+Each selection uses the evaluation validation rules above. IDs may be the same
+across builds. Per-build scope fields are rejected. The same `404`, `422` and
+`503` errors apply. The endpoint evaluates both builds against one database
+snapshot without saving them.
+
+The response contains `build_a` and `build_b` (each with `weapon_id`,
+`selected_attachments`, `combination` and `build_valid`), `comparison_valid`,
+and `stats`. An incompatible combination returns HTTP 200 with
+`comparison_valid: false`, the combination explanation and no differences or
+winners. An unverified combination can be explored but yields no comparable
+ratings. Valid selections do not guarantee that any stat is comparable.
+
+Each `stats` entry has:
+
+| Field | Meaning |
+|---|---|
+| `stat_id`, `stat_name` | Verified stat identity and display label. Only the ID is used to match ratings. |
+| `rating_a`, `rating_b` | Evaluated rating objects as above, including base, effect and method sources, or `null` for an absent stat. `value_source` distinguishes calculated from displayed ratings. |
+| `difference` | Calculated A minus B as decimal text, `"0"` for equality or `null` when unavailable. Never inferred from a bar or a displayed change alone. |
+| `winner` | `"A"`, `"B"`, `"No difference"` or `null`. Applies only to this stat. |
+| `better_direction` | `"higher"` or `"lower"` when used to declare a winner, otherwise `null`. |
+| `scale_evidence`, `direction_evidence` | Source objects for the shared scale and direction when used, otherwise `null`. |
+| `reason` | Why a difference or winner is unavailable, otherwise `null`. Each rating also retains its own reason. |
+
+Both numbers must be verified on the same verified scale record. Differences
+reuse the evaluator's exact Decimal arithmetic (100 digits, no rounding).
+Unknown or out-of-scope direction leaves a nonzero difference visible but
+prevents a winner. Equal comparable values need no direction. A positive
+difference means A is larger, not necessarily better. No overall winner is returned.
+
 ## Browser access (CORS)
 
 The local Vite development addresses may send this `POST` request with a

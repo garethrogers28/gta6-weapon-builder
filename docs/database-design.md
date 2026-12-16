@@ -428,7 +428,7 @@ These rules span several rows or tables, or depend on today's date, which SQLite
 
 ### Checked by the backend for each request
 
-These rules are implemented in `backend/app/services/evidence.py`, `backend/app/services/catalogue.py` and `backend/app/services/builds.py`. They are used by the read-only catalogue API described in [catalogue-api.md](catalogue-api.md) and by build evaluation, described in [builds-api.md](builds-api.md). Comparisons are not implemented yet.
+The [catalogue API](catalogue-api.md) and [builds API](builds-api.md) share evidence and catalogue resolution. `backend/app/services/comparison.py` compares two results from `backend/app/services/builds.py` in one SQLite read transaction. Both use the same version and platform. Stats are matched by verified `stat_id`, never by label. A signed difference is A minus B; better direction is checked separately for each stat. There is no overall winner.
 
 - Version and platform filtering.
 - Conflict detection.

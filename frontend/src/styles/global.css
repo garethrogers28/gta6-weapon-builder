@@ -200,7 +200,8 @@ h3 {
 }
 
 .filters input,
-.filters select {
+.filters select,
+.compare-picker select {
   width: 100%;
   padding: var(--space-2) var(--space-3);
   border: 1px solid var(--colour-border);
@@ -723,6 +724,51 @@ h3 {
   font-size: 0.8rem;
 }
 
+.comparison {
+  overflow-wrap: anywhere;
+}
+
+.comparison > button {
+  justify-self: start;
+}
+
+.compare-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-4);
+}
+
+.compare-picker {
+  display: grid;
+  align-content: start;
+  gap: var(--space-3);
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.comparison .builder-option {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.compare-value {
+  padding: var(--space-3);
+  margin-bottom: var(--space-3);
+  border-radius: 0.5rem;
+  background: var(--colour-surface-raised);
+  border: 1px solid var(--colour-border);
+}
+
+.compare-value--winner {
+  border-color: var(--colour-confirmed);
+}
+
+.compare-value--winner > strong {
+  color: var(--colour-confirmed);
+}
+
+.compare-difference {
+  color: var(--colour-accent-secondary);
+}
+
 /* Smaller screens */
 
 @media (max-width: 64rem) {
@@ -732,6 +778,7 @@ h3 {
 }
 
 @media (max-width: 40rem) {
+  .compare-pair,
   .weapon-detail__layout,
   .ratings__item,
   .attachments__item,

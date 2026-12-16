@@ -15,15 +15,13 @@ from app.schemas.catalogue_api import AttachmentOption, BaseRatingField, Evidenc
 MAXIMUM_SELECTED_ATTACHMENTS = 50
 
 
-class BuildEvaluationRequest(BaseModel):
+class BuildSelection(BaseModel):
     # extra="forbid" rejects misspelt fields instead of ignoring them.
     # strict=True stops values being converted, so "5" is not accepted as 5.
     model_config = ConfigDict(extra="forbid", strict=True)
 
     weapon_id: int
     attachment_ids: list[int] = Field(default_factory=list, max_length=MAXIMUM_SELECTED_ATTACHMENTS)
-    version_id: int | None = None
-    platform_id: int | None = None
 
     @field_validator("attachment_ids")
     @classmethod
@@ -36,6 +34,20 @@ class BuildEvaluationRequest(BaseModel):
                 raise ValueError(f"attachment {attachment_id} was selected more than once")
             seen.add(attachment_id)
         return attachment_ids
+
+
+class BuildEvaluationRequest(BuildSelection):
+    version_id: int | None = None
+    platform_id: int | None = None
+
+
+class ComparisonRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    build_a: BuildSelection
+    build_b: BuildSelection
+    version_id: int | None = None
+    platform_id: int | None = None
 
 
 class CombinationStatus(BaseModel):
@@ -90,10 +102,33 @@ class EvaluatedRating(BaseModel):
     evidence: list[EvidenceSource]
 
 
-class BuildEvaluation(BaseModel):
+class BuildSummary(BaseModel):
     weapon_id: int
     selected_attachments: list[AttachmentOption]
     combination: CombinationStatus
     # False when the evidence shows the combination is not possible in game.
     build_valid: bool
+
+
+class BuildEvaluation(BuildSummary):
     ratings: list[EvaluatedRating]
+
+
+class StatComparison(BaseModel):
+    stat_id: int
+    stat_name: str
+    rating_a: EvaluatedRating | None
+    rating_b: EvaluatedRating | None
+    difference: str | None = None
+    winner: Literal["A", "B", "No difference"] | None = None
+    reason: str | None = None
+    better_direction: Literal["higher", "lower"] | None = None
+    scale_evidence: EvidenceSource | None = None
+    direction_evidence: EvidenceSource | None = None
+
+
+class BuildComparison(BaseModel):
+    build_a: BuildSummary
+    build_b: BuildSummary
+    comparison_valid: bool
+    stats: list[StatComparison]
