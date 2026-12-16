@@ -91,6 +91,13 @@ Open [http://127.0.0.1:8000/health](http://127.0.0.1:8000/health). The response
 should be `{"status":"ok"}`. Interactive API docs are available at
 [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs).
 
-No virtual environment activation or environment variables are required. The
-API does not use the database yet. If a port is already in use, choose a free
-port in the relevant start command and use that port in the browser.
+No virtual environment activation or environment variables are required. If a
+port is already in use, choose a free port in the relevant start command and
+use that port in the browser.
+
+The read-only catalogue API is available under `/catalogue`, for example
+[http://127.0.0.1:8000/catalogue/weapons](http://127.0.0.1:8000/catalogue/weapons).
+It reads `backend\catalogue.db`, so initialise the database first. With an
+empty catalogue, every list endpoint returns `[]`. The endpoints, query
+parameters and responses are described in
+[docs/catalogue-api.md](docs/catalogue-api.md).

@@ -29,6 +29,7 @@ from pydantic import ValidationError
 from app.db.connection import DEFAULT_DATABASE_PATH, open_connection
 from app.db.initialise import SCHEMA_PATH, find_database_problems
 from app.schemas.catalogue_file import CatalogueFile, MainImageChange
+from app.services.evidence import find_current_review_status
 
 # Each file section and the table it is added to, in dependency order, so a
 # record is normally added after the records it refers to. attachment_sets
@@ -398,29 +399,6 @@ def find_unsupported_rejections(
                 f"but it is {decision_status or 'not yet reviewed'}"
             )
     return problems
-
-
-def find_current_review_status(connection: sqlite3.Connection, evidence_id: int) -> str | None:
-    """Return the current review status of an evidence record, or None if it
-    has never been reviewed.
-
-    The current review is the one with the latest date_checked. Reviews on
-    the same date are decided by the highest id, the one added last.
-    """
-    row = connection.execute(
-        """
-        SELECT review_status
-        FROM evidence_reviews
-        WHERE evidence_id = ?
-        ORDER BY date_checked DESC, id DESC
-        LIMIT 1
-        """,
-        (evidence_id,),
-    ).fetchone()
-
-    if row is None:
-        return None
-    return row[0]
 
 
 def find_missing_references(connection: sqlite3.Connection) -> list[str]:

@@ -428,6 +428,8 @@ These rules span several rows or tables, or depend on today's date, which SQLite
 
 ### Checked by the backend for each request
 
+These rules are implemented in `backend/app/services/evidence.py` and `backend/app/services/catalogue.py`, and used by the read-only catalogue API described in [catalogue-api.md](catalogue-api.md). Build evaluation, combinations, calculations and comparisons are not implemented yet.
+
 - Version and platform filtering.
 - Conflict detection.
 - Whether an attachment can be selected, and the combination status.
@@ -456,3 +458,9 @@ These decisions were made while writing the schema:
 - **Circular references.** `evidence` can refer to `game_versions` and `platforms`, which also refer to `evidence`. The evidence for a version or platform label must therefore have a non-specific scope. The loader checks this: a game version's evidence cannot have a `version_scope` of `specific`, and a platform's evidence cannot have a `platform_scope` of `specific`. The loader checks foreign keys at the end of each load rather than row by row, so a label, and other evidence scoped to it, can be added in the same file.
 - **No triggers.** The add-only rule, and its `is_main` exception, are enforced by the backend's data loading, not by SQLite. Someone editing the database file directly with another tool could still change rows.
 - **No extra indexes.** Only the partial index for main images is created. The catalogue is small, so other indexes would be premature.
+
+These decisions were made while writing the catalogue API:
+
+- **Rating values that agree.** Two base-rating claims agree only when their presentation, displayed text, number and scale all match. The design compares presentation and displayed text. Comparing the number and scale as well is stricter, so ratings that look the same but sit on different scales are reported as varying rather than merged.
+- **Labels for stats and attachments.** A stat whose display name is not verified for the request is left out of a weapon's ratings, because it cannot be named. The same applies to attachments.
+- **Image evidence scope.** The image's own evidence is filtered by version and platform. Permission and attribution evidence is not, because permission to use an image does not depend on the game version.
