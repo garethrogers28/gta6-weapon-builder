@@ -77,12 +77,13 @@ export function AttachmentPicker({ attachments, selectedIds, onToggle, onReset }
   );
 }
 
-export function CombinationBanner({ combination }) {
+export function CombinationBanner({ combination, compact = false }) {
   const display = COMBINATION_DISPLAY[combination.status];
   return (
-    <div className={`combination combination--${display.tone}`} role={display.tone === 'error' ? 'alert' : 'status'}>
+    <div className={`combination combination--${display.tone}${compact ? ' combination--compact' : ''}`}
+      role={display.tone === 'error' ? 'alert' : 'status'}>
       <p className="combination__label">{combination.label}</p>
-      <p className="combination__explanation">{display.explanation}</p>
+      {!compact && <p className="combination__explanation">{display.explanation}</p>}
       {combination.reason && <p className="combination__reason">Reason: {combination.reason}</p>}
       <EvidenceSources sources={combination.evidence} label="Combination sources" />
     </div>
@@ -92,17 +93,12 @@ export function CombinationBanner({ combination }) {
 function DisplayedChange({ change }) {
   return (
     <div className="displayed-change">
-      <span>
-        Change shown: <strong>{change.display_text}</strong>
+      <span className="displayed-change__value">
+        Verified displayed change <strong>{change.display_text}</strong>
       </span>
       {!change.details_agree && <span className="tag tag--warning">Sources record different details</span>}
-      {change.scale_verified ? (
-        <span className="rating__scale">Scale: {change.scale_description}</span>
-      ) : (
-        <span className="tag tag--warning">Scale not verified</span>
-      )}
+      {!change.scale_verified && <span className="tag tag--warning">Scale not verified</span>}
       {!change.method_verified && <span className="tag tag--warning">Calculation method not established</span>}
-      <EvidenceSources sources={change.method_evidence} label="Calculation method sources" />
     </div>
   );
 }
@@ -111,10 +107,26 @@ export function EvaluatedValue({ rating }) {
   const valueSource = describeValueSource(rating);
   return (
     <>
-      {rating.available ? <RatingValue value={rating.value} /> : <UnavailableNotice reason={rating.reason} />}
+      {rating.available ? <RatingValue value={rating.value} showScale={false} /> : <UnavailableNotice reason={rating.reason} />}
       {valueSource && <span className="build-ratings__source">{valueSource}</span>}
       {rating.displayed_change && <DisplayedChange change={rating.displayed_change} />}
-      <EvidenceSources sources={rating.evidence} label={rating.effect_kind ? 'Effect sources' : 'Sources'} />
+    </>
+  );
+}
+
+export function RatingDetails({ rating, includeBase = Boolean(rating.effect_kind) }) {
+  const change = rating.displayed_change;
+  return (
+    <>
+      {rating.value?.scale_verified && <p className="small-print">Rating scale: {rating.value.scale_description}</p>}
+      {change?.scale_verified && <p className="small-print">Change scale: {change.scale_description}</p>}
+      {change?.method_verified && <p className="small-print">Method: add the verified change to the base rating.</p>}
+      {change && <EvidenceSources sources={change.method_evidence} label="Calculation method sources" />}
+      <EvidenceSources sources={rating.evidence} label={rating.effect_kind ? 'Effect sources' : 'Rating sources'} />
+      {includeBase && rating.base_rating.value?.scale_verified && (
+        <p className="small-print">Base scale: {rating.base_rating.value.scale_description}</p>
+      )}
+      {includeBase && <EvidenceSources sources={rating.base_rating.evidence} label="Base sources" />}
     </>
   );
 }
@@ -126,28 +138,29 @@ function EvaluatedRatings({ ratings, hasAttachments }) {
 
   return (
     <ul className="build-ratings">
-      {ratings.map((rating) => {
-        return (
-          <li key={rating.stat_id} className="build-ratings__item">
-            <span className="ratings__name">{rating.stat_name}</span>
-            <div className="build-ratings__column">
-              <span className="field-label">Base</span>
-              {rating.base_rating.available ? (
-                <RatingValue value={rating.base_rating.value} />
-              ) : (
-                <UnavailableNotice reason={rating.base_rating.reason} />
-              )}
-              <EvidenceSources sources={rating.base_rating.evidence} label="Base rating sources" />
-            </div>
-            {hasAttachments && (
-              <div className="build-ratings__column">
-                <span className="field-label">With attachments</span>
-                <EvaluatedValue rating={rating} />
-              </div>
+      {ratings.map((rating) => (
+        <li key={rating.stat_id} className="build-ratings__item">
+          <span className="ratings__name">{rating.stat_name}</span>
+          <div className="build-ratings__column">
+            <span className="field-label">Base</span>
+            {rating.base_rating.available ? (
+              <RatingValue value={rating.base_rating.value} showScale={false} />
+            ) : (
+              <UnavailableNotice reason={rating.base_rating.reason} />
             )}
-          </li>
-        );
-      })}
+          </div>
+          {hasAttachments && (
+            <div className="build-ratings__column">
+              <span className="field-label">With attachments</span>
+              <EvaluatedValue rating={rating} />
+            </div>
+          )}
+          <details className="rating-details">
+            <summary>Evidence and rating details</summary>
+            <RatingDetails rating={rating} includeBase={hasAttachments} />
+          </details>
+        </li>
+      ))}
     </ul>
   );
 }
@@ -211,8 +224,8 @@ function BuildWorkspace({ weapon, versionId, platformId, scopeDescription }) {
         </section>
 
         <section className="panel" aria-labelledby="builder-stats-heading">
-          <h3 id="builder-stats-heading">Stats</h3>
-          <p className="muted">Values are shown exactly as recorded. Nothing is estimated.</p>
+          <h3 id="builder-stats-heading">Build ratings</h3>
+          <p className="muted">Recorded values and verified calculations. Nothing is estimated.</p>
           <BuildResult evaluation={evaluation} />
         </section>
       </div>

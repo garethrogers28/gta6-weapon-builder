@@ -1,12 +1,12 @@
 import { useState } from 'react';
-import { compareBuilds, getWeapon, getWeapons } from '../../api/catalogueClient.js';
+import { compareBuilds, evaluateBuild, getWeapon, getWeapons } from '../../api/catalogueClient.js';
 import { useApiData } from '../../api/useApiData.js';
 import EvidenceSources from '../catalogue/EvidenceSources.jsx';
 import RequestError from '../catalogue/RequestError.jsx';
 import StatusMessage from '../catalogue/StatusMessage.jsx';
 import UnavailableNotice from '../catalogue/UnavailableNotice.jsx';
 import WeaponImage from '../catalogue/WeaponImage.jsx';
-import { AttachmentPicker, CombinationBanner, EvaluatedValue } from './WeaponBuilder.jsx';
+import { AttachmentPicker, CombinationBanner, EvaluatedValue, RatingDetails } from './WeaponBuilder.jsx';
 
 function BuildOptions({ build, scope, onChange }) {
   const weapon = useApiData(
@@ -18,6 +18,7 @@ function BuildOptions({ build, scope, onChange }) {
 
   const { main_image: image, name, attachments } = weapon.data;
   const ids = build.attachment_ids;
+  const selected = attachments.filter((item) => ids.includes(item.attachment_id));
   function toggle(id) {
     const next = ids.includes(id) ? ids.filter((item) => item !== id) : [...ids, id];
     onChange({ ...build, attachment_ids: next });
@@ -25,40 +26,58 @@ function BuildOptions({ build, scope, onChange }) {
 
   return (
     <>
-      <WeaponImage image={image.value} unavailableReason={image.reason} altText={name.value || 'Weapon image'} />
-      {image.value?.attribution && <p className="image-credit">
-        {image.value.attribution} {!image.value.attribution_verified && '(Credit not verified)'}
-      </p>}
-      {image.value?.permission_terms && <p className="small-print">{image.value.permission_terms}</p>}
-      <AttachmentPicker
-        attachments={attachments}
-        selectedIds={ids}
-        onToggle={toggle}
-        onReset={() => onChange({ ...build, attachment_ids: [] })}
-      />
+      <div className="compare-picker__media">
+        <WeaponImage image={image.value} unavailableReason={image.reason} altText={name.value || 'Weapon image'} />
+        {image.value && (image.value.attribution || image.value.permission_terms) && (
+          <details className="rating-details">
+            <summary>Image credits and terms</summary>
+            {image.value.attribution && <p className="small-print">
+              {image.value.attribution} {!image.value.attribution_verified && '(Credit not verified)'}
+            </p>}
+            {image.value.permission_terms && <p className="small-print">{image.value.permission_terms}</p>}
+          </details>
+        )}
+      </div>
+      <details className="compare-attachments">
+        <summary>
+          Edit attachments <span className="compare-attachments__count">({selected.length})</span>
+          {selected.length > 0 && <span className="compare-attachments__selected">
+            {selected.map((item) => item.name).join(' · ')}
+          </span>}
+        </summary>
+        <AttachmentPicker
+          attachments={attachments}
+          selectedIds={ids}
+          onToggle={toggle}
+          onReset={() => onChange({ ...build, attachment_ids: [] })}
+        />
+      </details>
     </>
   );
 }
 
-function BuildPicker({ side, weapons, build, scope, onChange }) {
+function BuildPicker({ side, weapons, build, scope, onChange, combination }) {
   return (
     <section className="panel compare-picker" aria-label={`Build ${side}`}>
-      <label className="field-label" htmlFor={`weapon-${side}`}>Build {side}</label>
-      <select
-        id={`weapon-${side}`}
-        value={build?.weapon_id ?? ''}
-        onChange={(event) => onChange(event.target.value
-          ? { weapon_id: Number(event.target.value), attachment_ids: [] }
-          : null)}
-      >
-        <option value="">Choose a weapon</option>
-        {weapons.map((weapon) => (
-          <option key={weapon.id} value={weapon.id}>
-            {weapon.name.available ? weapon.name.value : `Name: Data unavailable (#${weapon.id})`}
-          </option>
-        ))}
-      </select>
+      <div className="compare-picker__selection">
+        <label className="field-label" htmlFor={`weapon-${side}`}>Build {side}</label>
+        <select
+          id={`weapon-${side}`}
+          value={build?.weapon_id ?? ''}
+          onChange={(event) => onChange(event.target.value
+            ? { weapon_id: Number(event.target.value), attachment_ids: [] }
+            : null)}
+        >
+          <option value="">Choose a weapon</option>
+          {weapons.map((weapon) => (
+            <option key={weapon.id} value={weapon.id}>
+              {weapon.name.available ? weapon.name.value : `Name: Data unavailable (#${weapon.id})`}
+            </option>
+          ))}
+        </select>
+      </div>
       {build && <BuildOptions key={build.weapon_id} build={build} scope={scope} onChange={onChange} />}
+      {combination && <CombinationBanner combination={combination} compact />}
     </section>
   );
 }
@@ -66,85 +85,99 @@ function BuildPicker({ side, weapons, build, scope, onChange }) {
 function RatingCell({ side, rating, winner }) {
   const won = winner === side;
   return (
-    <div className={`build-ratings__column compare-value${won ? ' compare-value--winner' : ''}`}>
-      <strong>Build {side}{won && ' · Better rating'}</strong>
+    <div className={`build-ratings__column compare-value compare-value--${side.toLowerCase()}${won ? ' compare-value--winner' : ''}`}>
+      <span className="compare-value__build field-label">Build {side}</span>
       {rating ? <EvaluatedValue rating={rating} /> : <UnavailableNotice reason="Stat not recorded" />}
-      {rating?.effect_kind && <EvidenceSources sources={rating.base_rating.evidence} label="Base sources" />}
+      {won && <strong className="compare-value__winner">Better rating</strong>}
     </div>
   );
 }
 
-function ComparisonResults({ a, b, scope }) {
-  const result = useApiData(
-    (signal) => compareBuilds(a, b, scope, signal),
-    [a, b, scope.versionId, scope.platformId],
-  );
-  if (result.status === 'loading') return <StatusMessage title="Comparing builds..." />;
-  if (result.status === 'error') return <RequestError error={result.error} onRetry={result.retry} />;
-  const { build_a, build_b, comparison_valid, stats } = result.data;
+function ComparisonRatings({ comparison }) {
+  const { comparison_valid, stats } = comparison;
   return (
-    <>
-      <div className="compare-pair">
-        {[build_a, build_b].map((build, index) => (
-          <section key={index}>
-            <h3>Build {index === 0 ? 'A' : 'B'}</h3>
-            <p>{build.selected_attachments.map((item) => item.name).join(', ') || 'No attachments'}</p>
-            <CombinationBanner combination={build.combination} />
-          </section>
-        ))}
-      </div>
+    <section className="panel comparison-ratings" aria-label="Rating comparison">
+      {comparison_valid && stats.length > 0 && (
+        <p className="comparison-ratings__key">Numerical differences are calculated as A minus B.</p>
+      )}
       {!comparison_valid && <StatusMessage tone="error" title="Cannot compare incompatible builds">
         <p>Change the highlighted combination to continue.</p>
       </StatusMessage>}
       {!stats.length && <StatusMessage title="No verified stats available" />}
+      {stats.length > 0 && (
+        <div className="compare-stat compare-stat--head" aria-hidden="true">
+          <span>Build A</span><span>Statistic</span><span>Build B</span>
+        </div>
+      )}
       {stats.map((row) => (
-        <section key={row.stat_id} className="panel">
-          <h3>{row.stat_name}</h3>
-          <div className="compare-pair">
-            <RatingCell side="A" rating={row.rating_a} winner={row.winner} />
-            <RatingCell side="B" rating={row.rating_b} winner={row.winner} />
+        <section key={row.stat_id} className="compare-stat" aria-labelledby={`compare-stat-${row.stat_id}`}>
+          <div className="compare-stat__metric">
+            <h3 id={`compare-stat-${row.stat_id}`}>{row.stat_name}</h3>
+            {row.difference === null ? <UnavailableNotice field="Difference" reason={row.reason} /> : (
+              <>
+                <strong className="compare-difference">
+                  {row.winner === 'No difference' ? 'No difference' : `A − B: ${row.difference}`}
+                </strong>
+                {row.better_direction && <span className="small-print">
+                  {row.better_direction === 'higher' ? 'Higher' : 'Lower'} is better
+                </span>}
+                {row.reason && <span className="small-print">{row.reason}</span>}
+              </>
+            )}
           </div>
-          {row.difference === null ? <UnavailableNotice field="Difference" reason={row.reason} /> : (
-            <>
-              <strong className="compare-difference">Calculated difference (A − B): {row.difference}</strong>
-              {row.winner === 'No difference' && <span> · No difference</span>}
-              {row.better_direction && <span> · {row.better_direction === 'higher' ? 'Higher' : 'Lower'} is better</span>}
-              {row.reason && <p className="small-print">{row.reason}</p>}
-            </>
-          )}
-          {row.scale_evidence && <EvidenceSources sources={[row.scale_evidence]} label="Scale source" />}
-          {row.direction_evidence && <EvidenceSources sources={[row.direction_evidence]} label="Direction source" />}
+          <RatingCell side="A" rating={row.rating_a} winner={row.winner} />
+          <RatingCell side="B" rating={row.rating_b} winner={row.winner} />
+          <details className="rating-details compare-stat__details">
+            <summary>Evidence and rating details</summary>
+            <div className="compare-pair">
+              {[[row.rating_a, 'A'], [row.rating_b, 'B']].map(([rating, side]) => (
+                <div key={side}>
+                  <strong className="field-label">Build {side}</strong>
+                  {rating ? <RatingDetails rating={rating} /> : <p className="small-print">Stat not recorded</p>}
+                </div>
+              ))}
+            </div>
+            {row.scale_evidence && <EvidenceSources sources={[row.scale_evidence]} label="Shared scale source" />}
+            {row.direction_evidence && <EvidenceSources sources={[row.direction_evidence]} label="Direction source" />}
+          </details>
         </section>
       ))}
-    </>
+    </section>
   );
 }
 
-export default function BuildComparison({ versionId, platformId, scopeDescription, onBack }) {
+export default function BuildComparison({ versionId, platformId, scopeDescription }) {
   const [a, setA] = useState(null);
   const [b, setB] = useState(null);
   const scope = { versionId, platformId };
   const weapons = useApiData((signal) => getWeapons(scope, signal), [versionId, platformId]);
+  const result = useApiData((signal) => {
+    if (a && b) return compareBuilds(a, b, scope, signal);
+    const build = a || b;
+    return evaluateBuild({ ...scope, weaponId: build.weapon_id, attachmentIds: build.attachment_ids }, signal);
+  }, [a, b, versionId, platformId], Boolean(a || b));
+  const comparison = a && b ? result.data : null;
+  const combinationA = a && (comparison?.build_a.combination ?? result.data?.combination);
+  const combinationB = b && (comparison?.build_b.combination ?? result.data?.combination);
 
   return (
     <article className="weapon-detail comparison">
-      <button type="button" className="button button--ghost" onClick={onBack}>Back to catalogue</button>
-      <header>
+      <header className="page-intro">
         <p className="eyebrow">{scopeDescription}</p>
         <h2>Compare builds</h2>
-        <p className="muted">Choose two weapons or try different selections on the same weapon.</p>
+        <p>Pick two weapons, or compare different setups on the same weapon.</p>
       </header>
       {weapons.status === 'loading' && <StatusMessage title="Loading catalogue..." />}
       {weapons.status === 'error' && <RequestError error={weapons.error} onRetry={weapons.retry} />}
       {weapons.status === 'success' && (weapons.data.length ? (
         <div className="compare-pair">
-          <BuildPicker side="A" weapons={weapons.data} build={a} scope={scope} onChange={setA} />
-          <BuildPicker side="B" weapons={weapons.data} build={b} scope={scope} onChange={setB} />
+          <BuildPicker side="A" weapons={weapons.data} build={a} scope={scope} onChange={setA} combination={combinationA} />
+          <BuildPicker side="B" weapons={weapons.data} build={b} scope={scope} onChange={setB} combination={combinationB} />
         </div>
       ) : <StatusMessage title="No verified weapons available for this selection" />)}
-      {a && b && (
-        <ComparisonResults key={JSON.stringify([a, b])} a={a} b={b} scope={scope} />
-      )}
+      {result.status === 'loading' && <StatusMessage title={a && b ? 'Comparing builds…' : 'Checking build…'} />}
+      {result.status === 'error' && <RequestError error={result.error} onRetry={result.retry} />}
+      {comparison && <ComparisonRatings comparison={comparison} />}
     </article>
   );
 }

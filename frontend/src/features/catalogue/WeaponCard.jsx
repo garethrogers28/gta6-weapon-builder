@@ -22,7 +22,7 @@ export default function WeaponCard({ weapon, onSelect }) {
               <UnavailableNotice field="Category" reason={category.reason} />
             )}
           </span>
-          <span className="weapon-card__action">View details</span>
+          <span className="weapon-card__action">View details <span aria-hidden="true">→</span></span>
         </span>
       </button>
     </li>

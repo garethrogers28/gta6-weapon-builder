@@ -4,7 +4,7 @@
 // calculated from verified evidence. "bar" and "unavailable" ratings have no
 // number, so their text describes what the game shows instead, and is styled
 // differently from a real value.
-export default function RatingValue({ value }) {
+export default function RatingValue({ value, showScale = true }) {
   if (value.presentation !== 'value') {
     return <span className="rating__description">{value.display_text}</span>;
   }
@@ -16,7 +16,7 @@ export default function RatingValue({ value }) {
   if (!value.numbers_and_scales_agree) {
     scaleNote = <span className="tag tag--warning">Sources record different numbers or scales</span>;
   } else if (value.scale_verified) {
-    scaleNote = <span className="rating__scale">Scale: {value.scale_description}</span>;
+    scaleNote = showScale && <span className="rating__scale">Scale: {value.scale_description}</span>;
   } else {
     scaleNote = <span className="tag tag--warning">Scale not verified</span>;
   }

@@ -14,8 +14,8 @@ export default function WeaponResults({ weapons, hasFilters, onClearFilters, onS
 
   if (weapons.data.length === 0 && hasFilters) {
     return (
-      <StatusMessage title="No weapons match your search or filters">
-        <p>Try a different name, or clear the filters to see every listed weapon.</p>
+      <StatusMessage title="No matching weapons">
+        <p>0 matches. Try a shorter name or clear the filters to broaden your search.</p>
         <button type="button" className="button" onClick={onClearFilters}>
           Clear filters
         </button>
@@ -25,11 +25,8 @@ export default function WeaponResults({ weapons, hasFilters, onClearFilters, onS
 
   if (weapons.data.length === 0) {
     return (
-      <StatusMessage title="The catalogue is empty">
-        <p>
-          No GTA 6 weapons have been added yet. Weapons will appear here once evidence confirming them has been
-          reviewed and loaded into the catalogue.
-        </p>
+      <StatusMessage title="No verified weapons yet">
+        <p>Weapons will appear here once reviewed GTA 6 evidence has been added to the catalogue.</p>
       </StatusMessage>
     );
   }
@@ -37,7 +34,7 @@ export default function WeaponResults({ weapons, hasFilters, onClearFilters, onS
   return (
     <>
       <p className="results-count" role="status">
-        {weapons.data.length === 1 ? '1 weapon' : `${weapons.data.length} weapons`}
+        <strong>{weapons.data.length}</strong> {weapons.data.length === 1 ? 'matching weapon' : 'matching weapons'}
       </p>
       <ul className="weapon-grid">
         {weapons.data.map((weapon) => (

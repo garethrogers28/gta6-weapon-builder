@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { getCategories, getPlatforms, getVersions, getWeapons } from './api/catalogueClient.js';
 import { useApiData } from './api/useApiData.js';
 import WeaponBuilder from './features/builder/WeaponBuilder.jsx';
@@ -31,6 +31,7 @@ export default function App() {
   // True while the selected weapon is open in the customisation builder.
   const [isCustomising, setIsCustomising] = useState(false);
   const [isComparing, setIsComparing] = useState(false);
+  const main = useRef(null);
 
   useEffect(() => {
     const timer = setTimeout(() => setSearch(searchText.trim()), SEARCH_DELAY_MILLISECONDS);
@@ -78,14 +79,17 @@ export default function App() {
     weapons.retry();
   }
 
-  function openWeapon(weaponId) {
+  function showWeapon(weaponId, customising = false) {
     setSelectedWeaponId(weaponId);
-    setIsCustomising(false);
+    setIsCustomising(customising);
+    main.current.focus({ preventScroll: true });
     window.scrollTo(0, 0);
   }
 
-  function openBuilder() {
-    setIsCustomising(true);
+  function navigate(comparing) {
+    setIsComparing(comparing);
+    setSelectedWeaponId(null);
+    setIsCustomising(false);
     window.scrollTo(0, 0);
   }
 
@@ -100,21 +104,32 @@ export default function App() {
           <h1 className="app-title">
             GTA 6 <span className="app-title__accent">Weapon Builder</span>
           </h1>
-          <p className="app-subtitle">Every weapon, stat and attachment is shown only when verified evidence supports it.</p>
+          <nav className="app-nav" aria-label="Main navigation">
+            <button type="button" className="app-nav__item" aria-current={!isComparing ? 'page' : undefined}
+              onClick={() => navigate(false)}>
+              Catalogue
+            </button>
+            <button type="button" className="app-nav__item" aria-current={isComparing ? 'page' : undefined}
+              onClick={() => navigate(true)}>
+              Compare builds
+            </button>
+          </nav>
         </div>
       </header>
 
-      <main className="app-main">
-        {isComparing && (
+      <main className="app-main" ref={main} tabIndex={-1}>
+        {isComparing ? (
           <BuildComparison
             versionId={versionId}
             platformId={platformId}
             scopeDescription={scopeDescription}
-            onBack={() => setIsComparing(false)}
           />
-        )}
-        {selectedWeaponId === null && !isComparing && (
+        ) : selectedWeaponId === null ? (
           <>
+            <div className="page-intro">
+              <h2>Weapon catalogue</h2>
+              <p>Browse weapons and attachments backed by verified evidence.</p>
+            </div>
             <CatalogueFilters
               searchText={searchText}
               onSearchTextChange={setSearchText}
@@ -130,34 +145,29 @@ export default function App() {
               hasFilters={hasFilters}
               onClear={clearFilters}
             />
-            <button type="button" className="button back-button" onClick={() => setIsComparing(true)}>
-              Compare builds
-            </button>
             <WeaponResults
               weapons={{ ...weapons, retry: retryEverything }}
               hasFilters={hasFilters}
               onClearFilters={clearFilters}
-              onSelectWeapon={openWeapon}
+              onSelectWeapon={showWeapon}
             />
           </>
-        )}
-        {selectedWeaponId !== null && !isCustomising && (
+        ) : !isCustomising ? (
           <WeaponDetail
             weaponId={selectedWeaponId}
             versionId={versionId}
             platformId={platformId}
             scopeDescription={scopeDescription}
-            onBack={() => setSelectedWeaponId(null)}
-            onCustomise={openBuilder}
+            onBack={() => showWeapon(null)}
+            onCustomise={() => showWeapon(selectedWeaponId, true)}
           />
-        )}
-        {selectedWeaponId !== null && isCustomising && (
+        ) : (
           <WeaponBuilder
             weaponId={selectedWeaponId}
             versionId={versionId}
             platformId={platformId}
             scopeDescription={scopeDescription}
-            onBack={() => setIsCustomising(false)}
+            onBack={() => showWeapon(selectedWeaponId)}
           />
         )}
       </main>
