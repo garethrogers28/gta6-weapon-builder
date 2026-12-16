@@ -59,6 +59,16 @@ Running the command again is safe:
 - The command never deletes or overwrites a database. To start again, move or
   delete `backend\catalogue.db` yourself, then run the command.
 
+To run the complete backend test suite, from the `backend` directory:
+
+```powershell
+.\.venv\Scripts\python.exe -m unittest discover -s tests -v
+```
+
+The tests use Python's built-in `unittest` module, so nothing extra needs to
+be installed. They use temporary and in-memory databases with clearly
+fictional test rows, and never touch `backend\catalogue.db`.
+
 Start Uvicorn:
 
 ```powershell

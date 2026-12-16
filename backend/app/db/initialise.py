@@ -60,13 +60,24 @@ def create_database(database_path: Path, schema_sql: str) -> None:
             connection.executescript(schema_sql)
         finally:
             connection.close()
-    except sqlite3.Error as error:
+    except sqlite3.Error as schema_error:
         # This run created the file moments ago, so removing it cannot lose
         # any data. Leaving it would leave a half-built database behind.
-        database_path.unlink()
+        try:
+            database_path.unlink()
+        except OSError as cleanup_error:
+            # Report both problems, so the cleanup failure does not hide the
+            # schema error that caused it.
+            raise DatabaseInitialisationError(
+                f"Could not apply the schema: {schema_error}\n"
+                f"Could not remove the incomplete database {database_path}: "
+                f"{cleanup_error}\n"
+                "Delete that file yourself before running initialisation again."
+            ) from schema_error
+
         raise DatabaseInitialisationError(
-            f"Could not apply the schema, so {database_path} was removed: {error}"
-        ) from error
+            f"Could not apply the schema, so {database_path} was removed: {schema_error}"
+        ) from schema_error
 
 
 def check_existing_database(database_path: Path, schema_sql: str) -> None:

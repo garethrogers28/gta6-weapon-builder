@@ -27,15 +27,20 @@ def open_connection(database_path: Path = DEFAULT_DATABASE_PATH) -> sqlite3.Conn
 
     connection = sqlite3.connect(database_path)
 
-    # SQLite ignores foreign keys unless each connection turns them on.
-    connection.execute("PRAGMA foreign_keys = ON")
+    # If anything below fails, the connection is closed before the error is
+    # passed on, so a failed call never leaves an open connection behind.
+    try:
+        # SQLite ignores foreign keys unless each connection turns them on.
+        connection.execute("PRAGMA foreign_keys = ON")
 
-    # The PRAGMA above has no effect in some situations, such as inside a
-    # transaction, without raising an error. Checking the setting means a
-    # connection is never returned with foreign keys switched off.
-    foreign_keys_setting = connection.execute("PRAGMA foreign_keys").fetchone()[0]
-    if foreign_keys_setting != 1:
+        # The PRAGMA above has no effect in some situations, such as inside a
+        # transaction, without raising an error. Checking the setting means a
+        # connection is never returned with foreign keys switched off.
+        foreign_keys_setting = connection.execute("PRAGMA foreign_keys").fetchone()[0]
+        if foreign_keys_setting != 1:
+            raise sqlite3.DatabaseError("Foreign key enforcement could not be enabled.")
+    except Exception:
         connection.close()
-        raise sqlite3.DatabaseError("Foreign key enforcement could not be enabled.")
+        raise
 
     return connection
