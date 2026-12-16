@@ -4,6 +4,12 @@ __pycache__/
 .venv/
 .pytest_cache/
 
+# SQLite: the local catalogue database and its temporary sidecar files
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+
 # Node and Vite
 node_modules/
 dist/

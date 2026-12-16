@@ -1,7 +1,8 @@
 # GTA 6 Weapon Builder
 
-Initial setup: a React homepage and a separate FastAPI health endpoint. The
-homepage does not call the API yet. There is no database or weapon data.
+Initial setup: a React homepage, a separate FastAPI health endpoint and an
+empty SQLite catalogue database. The homepage does not call the API yet. There
+is no weapon data.
 
 ## Prerequisites
 
@@ -39,7 +40,26 @@ py -3.13 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 ```
 
-In the same terminal, start Uvicorn:
+In the same terminal, create the local database:
+
+```powershell
+.\.venv\Scripts\python.exe -m app.db.initialise
+```
+
+This creates an empty `backend\catalogue.db` from
+[schema.sql](backend/app/db/schema.sql). The file is local only and is not
+committed to Git. The database design is described in
+[docs/database-design.md](docs/database-design.md).
+
+Running the command again is safe:
+
+- If a valid database already exists, nothing is changed.
+- If the existing file is empty, damaged, incomplete or does not match
+  `schema.sql`, the command reports the problems and leaves the file untouched.
+- The command never deletes or overwrites a database. To start again, move or
+  delete `backend\catalogue.db` yourself, then run the command.
+
+Start Uvicorn:
 
 ```powershell
 .\.venv\Scripts\python.exe -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
@@ -49,6 +69,6 @@ Open [http://127.0.0.1:8000/health](http://127.0.0.1:8000/health). The response
 should be `{"status":"ok"}`. Interactive API docs are available at
 [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs).
 
-No virtual environment activation, environment variables, or database setup is
-required. If a port is already in use, choose a free port in the relevant start
-command and use that port in the browser.
+No virtual environment activation or environment variables are required. The
+API does not use the database yet. If a port is already in use, choose a free
+port in the relevant start command and use that port in the browser.
