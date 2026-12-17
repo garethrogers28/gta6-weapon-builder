@@ -9,7 +9,7 @@ Information has one of three display states:
 - "verified": supported by currently verified evidence.
 - "community": no verified claim applies, but an approved community source
   (MetaForge) reports it. It is shown labelled as community sourced and is
-  never used in calculations or numerical comparisons.
+  not used to calculate effects. Community comparisons have separate rules.
 - unavailable: neither of the above.
 """
 

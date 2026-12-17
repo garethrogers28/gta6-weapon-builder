@@ -208,8 +208,12 @@ verified. Provider categories and stat labels are MetaForge's
 classifications. Verified evidence for the same fact always takes
 precedence, a `rejected` review hides a MetaForge claim, and disagreeing
 unverified sources show **Data unavailable**. Community ratings are
-displayed as text, with scale information in rating details, and are never used in
-calculations or numerical comparisons. A community-reported attachment can
+eligible for separate base comparisons only on matching scales documented in
+the [MetaForge guide](https://metaforge.app/gta-6/best-weapons-gta-6).
+Damage, Accuracy, Handling and Range are ratings out of 10. Magazine counts
+rounds. Damage here is the rating, not the guide's damage-per-shot column.
+Open **Rating details** for the scale source and each underlying claim.
+No re-import or migration is needed. A community-reported attachment can
 be selected, but every rating then shows **Data unavailable**, because no
 attachment effects are imported. Provider effect texts, prices and
 descriptions are not imported. Image references are neither downloaded nor
@@ -230,12 +234,13 @@ call MetaForge on page loads.
   information is community sourced, not verified in game. Someone must review
   sources and load verified records. Without evidence, values and permissions
   are unavailable.
-- MetaForge provides no Fire rate, game version, platform, rating scale or
-  attachment effects, so these remain unavailable. Updating changed MetaForge
+- The imported snapshot lacks Fire rate, game version, platform and usable
+  attachment effects. Updating changed MetaForge
   values needs an approved refresh workflow.
 - A combination's effects must be verified for that exact set; individual
-  effects are never combined. Numeric differences require a matching verified
-  scale; a stat winner also requires verified direction. Bar-only ratings are
+  effects are never combined. Verified comparisons require the same verified
+  scale. Community comparisons never mix with verified ratings and have no
+  supported winner direction. Equal values show **No difference**. Bar-only ratings are
   displayed as text, not estimated.
 - Builds are not saved or shared. The backend has an automated test suite;
   frontend workflow checks use a browser with an isolated fictional catalogue.

@@ -96,6 +96,8 @@ function RatingCell({ side, rating, winner, combination }) {
 function ComparisonRatings({ comparison }) {
   const { comparison_valid, stats } = comparison;
   const hasDifferences = stats.some((row) => row.difference !== null);
+  const communityStats = stats.filter((row) => row.community_scale && row.difference !== null);
+  const mixed = stats.some((row) => row.scale_evidence && row.difference !== null);
   const reasons = new Map();
   for (const row of stats) {
     if (row.difference !== null || !row.reason || !comparison_valid) continue;
@@ -106,16 +108,21 @@ function ComparisonRatings({ comparison }) {
   return (
     <section className="panel comparison-ratings" aria-label="Rating comparison">
       {hasDifferences && (
-        <p className="comparison-ratings__key">Numerical differences are calculated as A minus B.</p>
+        <p className="comparison-ratings__key">
+          Differences are A minus B.
+          {communityStats.length > 0 && (
+            <> {mixed ? `${communityStats.map((row) => row.stat_name).join(', ')}: ` : ''}
+              MetaForge community scales are not independently verified. Larger values aren’t necessarily better.
+            </>
+          )}
+        </p>
       )}
       {[...reasons].map(([reason, rows]) => {
         if (rows.length < 2) return null;
-        const communityOnly = rows.every((row) =>
-          row.rating_a?.verification === 'community' && row.rating_b?.verification === 'community');
         return (
           <p key={reason} className="comparison-ratings__key">
-            {!communityOnly && rows.length < stats.length && `${rows.map((row) => row.stat_name).join(', ')}: `}
-            {communityOnly ? 'Community ratings are shown side by side without numerical differences.' : reason}
+            {rows.length < stats.length && `${rows.map((row) => row.stat_name).join(', ')}: `}
+            {reason}
           </p>
         );
       })}
@@ -139,11 +146,12 @@ function ComparisonRatings({ comparison }) {
               <>
                 <strong className="compare-difference">
                   {row.winner === 'No difference' ? 'No difference' : `A − B: ${row.difference}`}
+                  {row.community_scale?.unit === 'rounds' && row.winner !== 'No difference' && ' rounds'}
                 </strong>
                 {row.better_direction && <span className="small-print">
                   {row.better_direction === 'higher' ? 'Higher' : 'Lower'} is better
                 </span>}
-                {row.reason && <span className="small-print">{row.reason}</span>}
+                {!row.community_scale && row.reason && <span className="small-print">{row.reason}</span>}
               </>
             )}
           </div>
@@ -153,7 +161,13 @@ function ComparisonRatings({ comparison }) {
             combination={comparison.build_b.combination} />
           <details className="rating-details compare-stat__details">
             <summary>Rating details</summary>
-            {row.difference === null && row.reason && <p className="small-print">{row.reason}</p>}
+            {row.community_scale && (
+              <p className="small-print">
+                <a href={row.community_scale.source_url} target="_blank" rel="noopener noreferrer">MetaForge scale guide</a>
+                {row.community_scale.unit === 'rounds' ? ' · Capacity in rounds' : ' · Rating out of 10'}
+              </p>
+            )}
+            {(row.difference === null || row.community_scale) && row.reason && <p className="small-print">{row.reason}</p>}
             <div className="compare-pair">
               {[[row.rating_a, 'A'], [row.rating_b, 'B']].map(([rating, side]) => (
                 <div key={side}>

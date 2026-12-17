@@ -107,7 +107,7 @@ class BaseRatingField(BaseModel):
     stat_verification: Verification
     available: bool
     value: RatingValue | None
-    # A community rating is shown, but never calculated with or compared.
+    # A community rating cannot support build calculations.
     verification: Verification | None
     reason: str | None
     evidence: list[EvidenceSource]

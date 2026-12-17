@@ -372,8 +372,8 @@ def resolve_base_rating(
 def describe_community_rating_value(value: tuple) -> RatingValue:
     """Describe a community-sourced rating for display only.
 
-    The number and scale are left out, so the rating can never be used in a
-    calculation or numerical comparison, whatever a community source records.
+    Withhold verified numeric fields from build evaluation. Only the comparison
+    service can check the original claim against documented community scales.
     """
     presentation, display_value = value
     return RatingValue(

@@ -14,7 +14,7 @@ These guidelines apply to every stage of the project.
 - Use genuine GTA 6 information only where evidence exists: either verified evidence, or approved community information from MetaForge.
 - Information has three display states: "Verified in-game", "Community sourced — MetaForge" and "Data unavailable". See "Community-sourced information" in [docs/database-design.md](../docs/database-design.md).
 - Never mark community information as verified. Verified evidence takes precedence, rejected evidence stays excluded, and conflicting information is never silently resolved.
-- Community information is display-only: never use it in calculations, assumed effects, combinations or numerical comparisons.
+- Only compare matching MetaForge base ratings on documented community scales. Never mix verified and community values, infer winners from magnitude, or use community data to calculate attachment effects or confirm combinations.
 - Never invent weapons, categories, statistics, attachments or attachment effects.
 - Never assume GTA 5 information applies to GTA 6.
 - Every fact must be traceable to its own evidence record.

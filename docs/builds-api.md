@@ -81,7 +81,7 @@ order as the weapon's base ratings. Each entry has:
   - `recorded_final_rating`: the rating a source records with these attachments fitted.
   - `calculated`: the backend added a verified change to the base rating. The game itself does not display this number, so `display_value` is `null`.
 - `effect_kind`: the kind of effect used, or `null`.
-- `verification`: `"verified"`, `"community"` or `null`. It is `"community"` only for a community-sourced base rating with no attachments selected; community values are never used in a calculation.
+- `verification`: `"verified"`, `"community"` or `null`. It is `"community"` only for a community-sourced base rating with no attachments selected; community values never support attachment calculations.
 - `displayed_change`: for a `numeric_change` effect, the change exactly as a source records it, with whether its scale and calculation method are verified. It is shown even when it cannot be applied.
 - `evidence`: the effect's sources, or the base rating's sources when no attachments are selected.
 
@@ -220,17 +220,22 @@ Each `stats` entry has:
 
 | Field | Meaning |
 |---|---|
-| `stat_id`, `stat_name` | Verified stat identity and display label. Only the ID is used to match ratings. |
+| `stat_id`, `stat_name` | Catalogue stat identity and display label. Only the ID is used to match ratings. |
 | `rating_a`, `rating_b` | Evaluated rating objects as above, including base, effect and method sources, or `null` for an absent stat. `value_source` distinguishes calculated from displayed ratings. |
 | `difference` | Calculated A minus B as decimal text, `"0"` for equality or `null` when unavailable. Never inferred from a bar or a displayed change alone. |
 | `winner` | `"A"`, `"B"`, `"No difference"` or `null`. Applies only to this stat. |
 | `better_direction` | `"higher"` or `"lower"` when used to declare a winner, otherwise `null`. |
 | `scale_evidence`, `direction_evidence` | Source objects for the shared scale and direction when used, otherwise `null`. |
+| `community_scale` | Separate community provenance: `field`, `unit` (`points_out_of_10` or `rounds`) and `source_url`. Otherwise `null`. Never a verified scale record. |
 | `reason` | Why a difference or winner is unavailable, otherwise `null`. Each rating also retains its own reason. |
 
-Both numbers must be verified on the same verified scale record. A
-community-sourced rating is never compared; the reason is "Build A's rating
-is community sourced, so it is not compared numerically" (or Build B's). Differences
+Verified ratings require the same verified scale record. Separately, two
+community base values must have matching importer field identities and
+[documented MetaForge scales](database-design.md#community-sourced-information).
+The API preserves both original rating sources and returns the guide URL in
+`community_scale`, not `scale_evidence`. Community comparisons never declare
+A or B better. Mixed verification tiers, disputed values and missing scales
+yield a `null` difference and an explanation; no fallback is attempted. Differences
 reuse the evaluator's exact Decimal arithmetic (100 digits, no rounding).
 Unknown or out-of-scope direction leaves a nonzero difference visible but
 prevents a winner. Equal comparable values need no direction. A positive

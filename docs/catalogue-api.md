@@ -82,7 +82,9 @@ details expandable rather than repeating badges beside individual values.
 Verified evidence always takes precedence over community evidence, and
 rejected evidence is never used. A community rating keeps its displayed text
 but has `numeric_value` and `scale_id` set to `null` and `scale_verified`
-set to `false`, so it is never compared or used in a calculation. Base
+set to `false`. This prevents use in attachment calculations. The
+[comparison endpoint](builds-api.md#compare-two-builds) checks imported
+base values separately against documented community scales. Base
 ratings also have `stat_verification`, attachments have `name_verification`,
 and categories from `GET /catalogue/categories` have `verification`.
 
@@ -268,7 +270,7 @@ Stats whose names are neither are left out, because they cannot be named.
 
 Bars are never turned into numbers. `numeric_value` is given only when the
 game shows a number. A number can be displayed whenever its rating is
-verified. It can be compared or used in a calculation only when
+verified. Verified numerical comparisons and build calculations require that
 `scale_verified` is `true`. Scale status belongs in rating details, but
 disagreements remain visible beside the value.
 

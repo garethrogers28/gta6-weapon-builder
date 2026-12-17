@@ -90,7 +90,7 @@ class EvaluatedRating(BaseModel):
     available: bool
     value: RatingValue | None
     # "community" only for a community-sourced base rating with no
-    # attachments selected. Community ratings are never compared numerically.
+    # attachments selected. Comparison scales do not authorise effects.
     verification: Verification | None
     # How the value was obtained:
     #   base_rating           - no attachments, or a verified "unchanged" effect
@@ -118,6 +118,12 @@ class BuildEvaluation(BuildSummary):
     ratings: list[EvaluatedRating]
 
 
+class CommunityScale(BaseModel):
+    field: Literal["damage", "accuracy", "handling", "range", "magazine"]
+    unit: Literal["points_out_of_10", "rounds"]
+    source_url: str
+
+
 class StatComparison(BaseModel):
     stat_id: int
     stat_name: str
@@ -128,6 +134,7 @@ class StatComparison(BaseModel):
     reason: str | None = None
     better_direction: Literal["higher", "lower"] | None = None
     scale_evidence: EvidenceSource | None = None
+    community_scale: CommunityScale | None = None
     direction_evidence: EvidenceSource | None = None
 
 

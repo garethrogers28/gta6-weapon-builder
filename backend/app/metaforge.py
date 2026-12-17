@@ -643,7 +643,7 @@ def print_report(report: MetaForgeImport) -> None:
     for location, fields in sorted(report.unsupported.items()):
         print(f"  {location}: {', '.join(sorted(fields))}")
     print("Display: claims show as 'Community sourced - MetaForge' only when no verified claim applies.")
-    print("Community ratings have no verified scale and are never calculated with or compared numerically.")
+    print("Only matching documented community scales allow base comparisons; no attachment effects are inferred.")
     print("Version and platform remain unknown, so community claims are hidden when a version or platform is chosen.")
 
 

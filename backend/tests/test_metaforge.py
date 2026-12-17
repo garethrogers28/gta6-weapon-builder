@@ -357,6 +357,13 @@ class MetaForgeImportTests(unittest.TestCase):
         self.assertIsNone(ratings["Range"].value.numeric_value)
         self.assertFalse(ratings["Range"].value.scale_verified)
 
+        comparison = self.compare_imported()
+        self.assertIsNone(comparison["Damage"].difference)
+        self.assertIn("Verified and community", comparison["Damage"].reason)
+        self.assertIn(UNVERIFIED_SOURCES_DISAGREE, comparison["Accuracy"].reason)
+        self.assertIsNone(comparison["Accuracy"].difference)
+        self.assertIsNone(comparison["Handling"].difference)
+
         counts = self.row_counts()
         report = import_snapshot(self.path, self.database)
         self.assertEqual(set(count_records(report.catalogue).values()), {0})
@@ -393,20 +400,78 @@ class MetaForgeImportTests(unittest.TestCase):
         self.assertTrue(all(not rating.available for rating in build.ratings))
         self.assertTrue(all(rating.value_source is None for rating in build.ratings))
 
-    def test_community_ratings_are_never_compared_numerically(self):
+    def compare_imported(self, attachments=()):
+        connection = self.connect()
+        request = ScopeRequest()
+        first = evaluate_build(connection, 1, list(attachments), request)
+        second = evaluate_build(connection, 2, [], request)
+        comparison = compare_builds(connection, first, second, request)
+        return {row.stat_name: row for row in comparison.stats}
+
+    def test_community_comparison_preserves_provenance_and_exact_differences(self):
+        self.second["stats"].update(damage=1.15, accuracy=10, magazine=32)
+        self.write_snapshot([self.weapon, self.second])
+        import_snapshot(self.path, self.database)
+        rows = self.compare_imported()
+        for label in ("Damage", "Accuracy", "Handling", "Range"):
+            row = rows[label]
+            self.assertEqual(row.community_scale.unit, "points_out_of_10")
+            self.assertEqual(row.community_scale.field, label.lower())
+            self.assertEqual(row.community_scale.source_url, "https://metaforge.app/gta-6/best-weapons-gta-6")
+            self.assertIsNone(row.scale_evidence)
+            self.assertEqual(row.rating_a.verification, "community")
+            self.assertFalse(row.rating_a.value.scale_verified)
+            self.assertIsNone(row.rating_a.value.numeric_value)
+        self.assertEqual(rows["Damage"].difference, "0.10")
+        self.assertEqual(rows["Accuracy"].difference, "-10")
+        self.assertEqual(rows["Magazine"].difference, "-28")
+        self.assertEqual(rows["Magazine"].community_scale.unit, "rounds")
+        for label in ("Damage", "Accuracy", "Magazine"):
+            self.assertIsNone(rows[label].winner)
+            self.assertIsNone(rows[label].better_direction)
+            self.assertIsNone(rows[label].direction_evidence)
+            self.assertIn("better", rows[label].reason)
+        self.assertEqual((rows["Handling"].difference, rows["Handling"].winner), ("0", "No difference"))
+        self.assertIsNone(rows["Fire rate"].difference)
+
+    def test_invalid_missing_and_undocumented_values_cannot_be_compared(self):
+        self.weapon["stats"].update(damage=10.1, accuracy=-1, magazine=2.5, handling=None, fire_rate=1)
+        self.second["stats"]["fire_rate"] = 1
+        self.write_snapshot([self.weapon, self.second])
+        import_snapshot(self.path, self.database)
+        rows = self.compare_imported()
+        for label in ("Damage", "Accuracy", "Magazine", "Handling", "Fire rate"):
+            self.assertIsNone(rows[label].difference)
+            self.assertIsNone(rows[label].community_scale)
+            self.assertIsNotNone(rows[label].reason)
+
+    def test_incompatible_provider_fields_and_invalid_numbers_do_not_fall_back_to_label(self):
+        self.second["stats"]["damage"] = 4
+        self.write_snapshot([self.weapon, self.second])
         import_snapshot(self.path, self.database)
         connection = self.connect()
         request = ScopeRequest()
         first = evaluate_build(connection, 1, [], request)
         second = evaluate_build(connection, 2, [], request)
-        self.assertEqual({rating.verification for rating in first.ratings if rating.available}, {"community"})
-        comparison = compare_builds(connection, first, second, request)
-        for stat in comparison.stats:
-            self.assertIsNone(stat.difference)
-            self.assertIsNone(stat.winner)
-            self.assertIsNotNone(stat.reason)
-        damage = next(stat for stat in comparison.stats if stat.stat_name == "Damage")
-        self.assertIn("community sourced", damage.reason)
+        damage = next(rating for rating in second.ratings if rating.stat_name == "Damage")
+        damage.evidence[0].notes = "MetaForge weapons/fictional-second: provider stats.magazine"
+        result = compare_builds(connection, first, second, request)
+        row = next(item for item in result.stats if item.stat_id == damage.stat_id)
+        self.assertIn("different community scales", row.reason)
+        self.assertIsNone(row.difference)
+        damage.evidence[0].notes = "MetaForge weapons/fictional-second: provider stats.damage"
+        for invalid in ("NaN", "Infinity", "not a number", "1.5"):
+            with self.subTest(invalid=invalid):
+                damage.value.display_value = invalid
+                result = compare_builds(connection, first, second, request)
+                row = next(item for item in result.stats if item.stat_id == damage.stat_id)
+                self.assertIsNone(row.difference)
+                self.assertIsNone(row.winner)
+
+    def test_no_community_difference_when_attachment_effects_are_missing(self):
+        import_snapshot(self.path, self.database)
+        rows = self.compare_imported([1])
+        self.assertTrue(all(row.difference is None and row.community_scale is None for row in rows.values()))
 
     def test_cli_requires_an_explicit_import_target(self):
         for arguments in (["--import", str(self.path)], ["--dry-run", "--database", str(self.database), str(self.path)],

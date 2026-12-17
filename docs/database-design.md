@@ -293,14 +293,28 @@ Information has three evidence states. The shared footer credits MetaForge; indi
 
 **What community information can do:** list a weapon, and show its name, category, base ratings, stat labels and attachments. An attachment that only MetaForge reports as compatible on its own can be selected. Its compatibility source is expandable.
 
+**Community base comparisons (Milestone 13):** The [MetaForge scale guide](https://metaforge.app/gta-6/best-weapons-gta-6)
+describes four base ratings out of 10 (`damage`, `accuracy`, `handling`, `range`).
+`magazine` counts rounds, not points. The guide's separate per-shot damage figures
+are not the API rating. The comparison service records the guide URL with each
+supported field, not as an independently verified review or database scale.
+
+Match by `stat_id`, then require matching provider fields in the original
+`MetaForge weapons/<slug>: provider stats.<field>` evidence from the database
+endpoint. Every supporting MetaForge claim must agree. Use only plain decimal
+values matching the stored number, without an explicit competing scale.
+Accept 0 through 10 inclusive for ratings and nonnegative whole rounds for
+capacity. Unknown fields, bars and missing or conflicting values cannot be
+compared. No migration, new reviews or re-import is required. Future imports
+must preserve these identifiers or explicitly update the mapping.
+
 **What it cannot do:**
 
-- Community ratings are displayed as text only. They carry no number or scale for calculations. Scale status is in rating details.
-- They are never used in calculations, as an unchanged rating, or in numerical comparisons and winners.
+- Community ratings cannot support attachment calculations, unchanged effects or mixed-tier comparisons. The guide does not establish a general better direction; only equality is labelled.
 - Selecting a community-reported attachment shows every rating as **Data unavailable**, because no effect is applied.
 - A combination of two or more attachments that only MetaForge reports remains "Combination not verified".
 - Only a community finding of `compatible` is used. Any other community finding leaves the set's status unknown.
-- Images, image permissions, rating scales, better directions and calculation methods still need verified evidence.
+- Images, image permissions, scales used for build calculations, better directions and calculation methods still need verified evidence.
 
 ## Ratings and displayed values
 
@@ -382,7 +396,7 @@ When the final rating cannot be calculated, it shows **Data unavailable** with t
 | Action | Allowed when |
 |---|---|
 | **Display** | Show verified values as recorded, including "Shown as a bar in game" where appropriate. Approved community values have MetaForge attribution and expandable sources. Keep scale status in rating details and disagreements visible. Otherwise show **Data unavailable** with the reason. |
-| **Numerical difference** | Both values have a `numeric_value` and use the **same** scale record, and that scale is currently verified for the requested version and platform. A displayed change also needs a verified calculation method. The difference is labelled as calculated and never stored. |
+| **Numerical difference** | Two verified numbers require the same currently verified scale for the request. Alternatively, two community base ratings must meet the separate rules above. Differences are never stored. |
 | **Comparison winner** | A numerical difference is allowed, and the scale's better direction is verified. Equal values are shown as "No difference". |
 
 These rules apply equally to base ratings, final ratings, displayed changes and calculated ratings. Bars and unavailable values can be displayed but never compared. Within one build, the backend can show the difference between the base rating and the customised rating under the same rules.
@@ -479,7 +493,7 @@ The [catalogue API](catalogue-api.md) and [builds API](builds-api.md) share evid
 - **Incompatible combinations:** combinations the evidence shows do not work are blocked, not just labelled.
 - **Permission evidence:** must link to a public URL. Private permission is not supported in the first version.
 - **Comparison direction:** a scale's better direction needs its own evidence.
-- **Community information (Milestone 11):** labelled MetaForge claims may be displayed without verification, but never as verified, and never in calculations or comparisons.
+- **Community information:** labelled MetaForge claims can be displayed and eligible base ratings compared without verification, never used as verified facts.
 
 ## Implementation notes
 
