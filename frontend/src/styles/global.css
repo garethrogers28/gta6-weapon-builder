@@ -676,6 +676,10 @@ h3 {
   align-items: start;
 }
 
+.builder__image {
+  margin-bottom: var(--space-3);
+}
+
 .builder-option {
   grid-template-columns: minmax(0, 1fr) minmax(0, max-content);
   padding: var(--space-1) var(--space-2);

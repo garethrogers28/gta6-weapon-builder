@@ -27,8 +27,6 @@ function ImagePlaceholder({ message }) {
 // Shows one image the API has cleared for display, or a neutral placeholder.
 // image is null when no image can be displayed; unavailableReason says why.
 export default function WeaponImage({ image, unavailableReason, altText }) {
-  const [failedToLoad, setFailedToLoad] = useState(false);
-
   if (!image) {
     return <ImagePlaceholder message={unavailableReason || 'No image available'} />;
   }
@@ -37,13 +35,30 @@ export default function WeaponImage({ image, unavailableReason, altText }) {
   if (!source) {
     return <ImagePlaceholder message="Image reference cannot be used" />;
   }
+  return <HostedOrLocalImage key={source} source={source} altText={altText} />;
+}
+
+function HostedOrLocalImage({ source, altText }) {
+  const [failedToLoad, setFailedToLoad] = useState(false);
   if (failedToLoad) {
     return <ImagePlaceholder message="Image file could not be loaded" />;
   }
 
   return (
     <span className="weapon-image">
-      <img src={source} alt={altText} loading="lazy" onError={() => setFailedToLoad(true)} />
+      <img src={source} alt={altText} loading="lazy" decoding="async" onError={() => setFailedToLoad(true)} />
     </span>
+  );
+}
+
+export function ImageCredit({ image }) {
+  if (!image.attribution) {
+    return null;
+  }
+  return (
+    <figcaption className="image-credit">
+      Credit: {image.attribution}
+      {!image.attribution_verified && <span className="tag tag--warning">Credit not verified</span>}
+    </figcaption>
   );
 }

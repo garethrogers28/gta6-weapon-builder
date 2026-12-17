@@ -12,6 +12,7 @@ from app.db.connection import open_connection
 from app.db.initialise import initialise_database
 from app.db.load_catalogue import CatalogueLoadError, add_catalogue_records, count_records
 from app.metaforge import ID_TABLES, ImportRefused, SnapshotError, dry_run, import_snapshot, main, read_snapshot
+from app.metaforge_images import audit_images
 from app.schemas.catalogue_file import BaseRating, CatalogueFile, Evidence, EvidenceReview, GameVersion, WeaponName
 from app.services.builds import evaluate_build
 from app.services.catalogue import get_weapon_detail, list_weapons
@@ -244,6 +245,49 @@ class MetaForgeImportTests(unittest.TestCase):
     def review(self, review_id, evidence_id, status):
         return EvidenceReview(id=review_id, evidence_id=evidence_id, review_status=status, date_checked="2026-01-05",
                               notes=None if status == "verified" else "Fictional review reason")
+
+    def test_image_audit_matches_imported_slug_without_staging_records(self):
+        import_snapshot(self.path, self.database)
+        counts = self.row_counts()
+        self.weapon.update(name="Changed fictional name", icon="gta-6/progress/weapons/fictional-gadget.webp")
+        self.second.update(icon=None)
+        self.write_snapshot([self.second, self.weapon, fictional_weapon("not-imported")])
+
+        references, issues = audit_images(self.path, self.connect())
+        self.assertEqual(references, [
+            (1, "fictional-gadget", "https://static.metaforge.app/gta-6/progress/weapons/fictional-gadget.webp"),
+        ])
+        self.assertEqual(issues, ["2 'fictional-second': missing icon"])
+        self.assertEqual(self.row_counts(), counts)
+
+    def test_image_audit_rejects_noncanonical_or_mismatched_paths(self):
+        import_snapshot(self.path, self.database)
+        connection = self.connect()
+        for icon in (
+            "https://static.metaforge.app/gta-6/progress/weapons/fictional-gadget.webp",
+            "//example.invalid/gta-6/progress/weapons/fictional-gadget.webp",
+            "gta-6/progress/weapons/../fictional-gadget.webp",
+            "gta-6/progress/weapons/%66ictional-gadget.webp",
+            "gta-6/progress/weapons/fictional-gadget.webp?x",
+            "gta-6/progress/weapons/fictional-second.webp",
+        ):
+            with self.subTest(icon=icon):
+                self.weapon["icon"] = icon
+                self.write_snapshot([self.weapon, self.second])
+                references, issues = audit_images(self.path, connection)
+                self.assertEqual(references, [])
+                self.assertIn("invalid icon path", issues[0])
+
+    def test_image_audit_reports_ambiguous_and_missing_snapshot_matches(self):
+        import_snapshot(self.path, self.database)
+        self.write_snapshot([self.weapon, self.weapon])
+
+        references, issues = audit_images(self.path, self.connect())
+        self.assertEqual(references, [])
+        self.assertEqual(issues, [
+            "1 'fictional-gadget': duplicate snapshot slug",
+            "2 'fictional-second': missing snapshot record",
+        ])
 
     def test_imports_once_and_repeating_adds_nothing(self):
         first = import_snapshot(self.path, self.database)

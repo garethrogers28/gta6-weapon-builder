@@ -152,6 +152,26 @@ For a JSON file, the process is:
 
 Information is only recorded when a source shows it. Nothing is estimated, converted from rating bars or copied from GTA 5.
 
+## Loading cleared hosted images
+
+The [MetaForge audit](../README.md#audit-metaforge-image-references) produces
+candidate references only. It never writes records or downloads assets. Use
+the existing loader and `weapon_images` only after a reviewer can verify
+permission for direct third-party embedding and that the asset depicts the
+identified weapon.
+
+- Use the audited `weapon_id` and HTTPS URL as `asset_ref`. Don't add a new
+  weapon or use its display name to resolve the link.
+- Record separate evidence for the depiction and the permission, with their
+  review decisions. Use `usage_permission: allowed` only after verifying the
+  grant, and record its applicable terms. Record any required asset credit and
+  its own evidence separately. The existing permission evidence rules apply.
+- Use the original hosted asset without cropping, covering or modifying its
+  watermark. Check for an existing image reference before adding a row. If
+  promoting a new main image, follow the [main-image change rules](#main-image-changes).
+- Rehearse the load with a separate database. A valid URL or a footer
+  attribution is not permission to embed the image.
+
 ## Limitations
 
 - **Direct edits:** the add-only rule is enforced by the loader. Someone editing the database file with another tool could still change rows.

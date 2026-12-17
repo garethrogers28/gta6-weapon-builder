@@ -220,6 +220,28 @@ descriptions are not imported. Image references are neither downloaded nor
 loaded; the app keeps its placeholders unless separate depiction and
 usage-permission evidence allows display.
 
+### Audit MetaForge image references
+
+From `backend`, run the read-only audit against a copy of the populated catalogue:
+
+```powershell
+Copy-Item .\catalogue.db "$env:TEMP\catalogue-image-audit.db"
+.\.venv\Scripts\python.exe -m app.metaforge_images --database "$env:TEMP\catalogue-image-audit.db" "$env:TEMP\metaforge-gta6.json"
+```
+
+The audit matches existing weapons by their imported slug, not their display
+name. It reports the weapon ID, slug and canonical HTTPS URL for each valid
+`gta-6/progress/weapons/<slug>.webp` reference. Missing or invalid references
+produce a nonzero exit code. This checks references offline: it does not fetch
+images, confirm HTTP availability or grant permission.
+
+The [API usage rules](https://metaforge.app/api-access) permit attributed use
+of game data. They don't expressly grant direct embedding of GTA VI images;
+the [Terms of Service, section 7](https://metaforge.app/terms) state that game
+images belong to their respective owners. Keep placeholders until there is
+explicit, documented permission covering these assets and third-party embedding.
+Once cleared, follow the [image loading workflow](docs/catalogue-loading.md#loading-cleared-hosted-images).
+
 For future refreshes, fetch from a backend or offline tool and cache the
 response locally. Send an identifying `User-Agent` such as
 `GTA6WeaponBuilder/1.0`, follow MetaForge's rate limits, and respect

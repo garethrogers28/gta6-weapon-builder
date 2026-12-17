@@ -8,6 +8,7 @@ import RequestError from '../catalogue/RequestError.jsx';
 import StatusMessage from '../catalogue/StatusMessage.jsx';
 import UnavailableNotice from '../catalogue/UnavailableNotice.jsx';
 import VerificationBadge from '../catalogue/VerificationBadge.jsx';
+import WeaponImage, { ImageCredit } from '../catalogue/WeaponImage.jsx';
 
 // How each combination status from the API is styled, and what it means for
 // the user. The backend decides the status; this only presents it.
@@ -215,7 +216,7 @@ function BuildWorkspace({ weapon, versionId, platformId, scopeDescription }) {
     );
   }
 
-  const name = weapon.name;
+  const { name, main_image: image } = weapon;
   return (
     <article className="weapon-detail">
       <header className="weapon-detail__header">
@@ -227,6 +228,10 @@ function BuildWorkspace({ weapon, versionId, platformId, scopeDescription }) {
 
       <div className="builder__layout">
         <section className="panel" aria-labelledby="builder-attachments-heading">
+          <figure className="weapon-detail__figure builder__image">
+            <WeaponImage image={image.value} unavailableReason={image.reason} altText={name.value || 'Weapon image'} />
+            {image.value && <ImageCredit image={image.value} />}
+          </figure>
           <h3 id="builder-attachments-heading">Attachments</h3>
           <AttachmentPicker
             attachments={weapon.attachments}

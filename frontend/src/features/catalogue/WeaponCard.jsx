@@ -22,6 +22,11 @@ export default function WeaponCard({ weapon, onSelect }) {
               <UnavailableNotice field="Category" reason={category.reason} />
             )}
           </span>
+          {mainImage.value?.attribution && (
+            <span className="image-credit">
+              Credit: {mainImage.value.attribution}{!mainImage.value.attribution_verified && ' (unverified)'}
+            </span>
+          )}
           <span className="weapon-card__action">View details <span aria-hidden="true">→</span></span>
         </span>
       </button>

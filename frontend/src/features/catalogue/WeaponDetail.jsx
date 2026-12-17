@@ -7,19 +7,7 @@ import RequestError from './RequestError.jsx';
 import StatusMessage from './StatusMessage.jsx';
 import UnavailableNotice from './UnavailableNotice.jsx';
 import VerificationBadge from './VerificationBadge.jsx';
-import WeaponImage from './WeaponImage.jsx';
-
-function ImageCredit({ image }) {
-  if (!image.attribution) {
-    return null;
-  }
-  return (
-    <figcaption className="image-credit">
-      Credit: {image.attribution}
-      {!image.attribution_verified && <span className="tag tag--warning">Credit not verified</span>}
-    </figcaption>
-  );
-}
+import WeaponImage, { ImageCredit } from './WeaponImage.jsx';
 
 function ImageSources({ image }) {
   return (
