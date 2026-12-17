@@ -310,8 +310,8 @@ must preserve these identifiers or explicitly update the mapping.
 
 **What it cannot do:**
 
-- Community ratings cannot support attachment calculations, unchanged effects or mixed-tier comparisons. The guide does not establish a general better direction; only equality is labelled.
-- Selecting a community-reported attachment shows every rating as **Data unavailable**, because no effect is applied.
+- Community ratings cannot support verified attachment calculations, unchanged effects or mixed-tier comparisons. The guide does not establish a general better direction; only equality is labelled.
+- Selecting community-reported attachments produces a labelled community estimate only as described under "Community estimates" below; otherwise every rating is **Data unavailable**.
 - A combination of two or more attachments that only MetaForge reports remains "Combination not verified".
 - Only a community finding of `compatible` is used. Any other community finding leaves the set's status unknown.
 - Images, image permissions, scales used for build calculations, better directions and calculation methods still need verified evidence.
@@ -350,7 +350,7 @@ A final rating is calculated from a `numeric_change` only when all of these are 
 **Calculation rules:**
 
 - `add_to_base` is used only when the method evidence shows the displayed result is exactly base + change.
-- No stacking, rounding, caps or percentages are assumed.
+- No stacking, rounding, caps or percentages are assumed for verified calculations. Community estimates follow their own rules below.
 - A new calculation method is added only when there is evidence for it, and each one gets its own tests.
 - A calculated rating is labelled as calculated, uses the change's scale, and is never stored.
 
@@ -408,11 +408,38 @@ imported appearance evidence; each `weapon_prices` row is matched to it
 through the same record's `compatible_weapons` name. Repeated names,
 duplicate slugs, included parts, empty text, the top-level `effect` and
 generated descriptions establish no note, and a note is never copied to
-another weapon. Notes are not stored, parsed into numbers or used for
-ratings, because `attachment_effects` holds only signed numeric changes and
-many notes are qualitative or mixed. A missing note means MetaForge reported
-nothing, not that the option has no effect.
+another weapon. Notes are never stored in the database. A missing note means MetaForge
+reported nothing, not that the option has no effect.
 The existing SQLite schema does not need a migration.
+
+**Community estimates (Milestone 15D):** The project owner observed in
+gameplay that modification effects add together, and approved using
+MetaForge's notes to estimate customised ratings. The estimates are
+calculated per request, are never stored and are never verified:
+
+- Only stats whose result is still unavailable after the verified rules
+  above, and whose base rating is a MetaForge value on a documented
+  community scale, are estimated. Verified results always take precedence.
+- Each note is split on `", "`. A part such as `+0.4 Handling` is a signed
+  change to `damage`, `accuracy`, `handling`, `range` or `magazine`
+  (`Mag Size`). Plain-language parts without digits are skipped. A note
+  with no numerical change, an unknown label, a repeated stat or a digit in
+  any other form gives the modification an unknown effect.
+- If any selected modification has a missing or unknown effect, every
+  estimate is unavailable and the build explains which modifications are
+  responsible. A missing effect never means zero.
+- Otherwise each stat is base + the sum of the changes that mention it,
+  using exact `Decimal` arithmetic with no rounding. A stat that a
+  numerical note does not mention gains nothing from that modification;
+  this is an approved estimation assumption.
+- An estimate outside 0?10 for a rating, or a negative or fractional
+  magazine, is unavailable with the reason "Calculated estimate exceeds the
+  supported rating range." It is never clamped, and other stats are kept.
+- Estimates are calculated for unverified combinations too, but the
+  combination status stays "Combination not verified". A combination that
+  is verified as not possible is never estimated.
+- Estimates can be compared with each other or with MetaForge base values
+  on the same community scale, using numerical ordering only.
 
 ## Displaying versus comparing values
 

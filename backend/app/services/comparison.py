@@ -1,22 +1,12 @@
 """Compare evaluated game ratings without inferring any missing values."""
 
-import re
 import sqlite3
 from decimal import Decimal
 
-from app.metaforge import SOURCE_URL
-from app.schemas.build_api import BuildComparison, BuildEvaluation, CommunityScale, EvaluatedRating, StatComparison
-from app.services.builds import add_exactly
+from app.schemas.build_api import BuildComparison, BuildEvaluation, EvaluatedRating, StatComparison
+from app.services.builds import add_exactly, community_value
 from app.services.catalogue import describe_evidence
 from app.services.evidence import ScopeRequest, is_usable, load_evidence
-
-
-SCALE_GUIDE = "https://metaforge.app/gta-6/best-weapons-gta-6"
-COMMUNITY_SCALES = {
-    field: CommunityScale(field=field, unit="points_out_of_10", source_url=SCALE_GUIDE)
-    for field in ("damage", "accuracy", "handling", "range")
-}
-COMMUNITY_SCALES["magazine"] = CommunityScale(field="magazine", unit="rounds", source_url=SCALE_GUIDE)
 
 
 def compare_builds(
@@ -87,43 +77,6 @@ def compare_stat(connection: sqlite3.Connection, row: StatComparison, request: S
     row.better_direction = direction
     a_is_better = delta > 0 if direction == "higher" else delta < 0
     row.winner = "A" if a_is_better else "B"
-
-
-def community_value(connection: sqlite3.Connection, rating: EvaluatedRating) -> tuple[CommunityScale, str] | None:
-    """Only accept resolved, unmodified importer claims, never a number inferred from a label or bar."""
-    value = rating.value
-    if rating.value_source != "base_rating" or rating.effect_kind is not None:
-        return None
-    if value is None or value.presentation != "value" or not value.numbers_and_scales_agree:
-        return None
-    text = value.display_value
-    if not text or not re.fullmatch(r"[0-9]+(?:\.[0-9]+)?", text):
-        return None
-    number = Decimal(text)
-    scale = None
-    for source in rating.evidence:
-        if source.source_type != "community_source" or source.source_url != SOURCE_URL:
-            return None
-        match = re.fullmatch(r"MetaForge weapons/[^:]+: provider stats\.([a-z_]+)", source.notes or "")
-        documented = COMMUNITY_SCALES.get(match[1]) if match else None
-        if documented is None or (scale is not None and documented != scale):
-            return None
-        scale = documented
-        # The public catalogue deliberately withholds numeric fields for community claims.
-        stored = connection.execute(
-            "SELECT numeric_value, scale_id FROM base_ratings WHERE stat_id = ? AND evidence_id = ?",
-            (rating.stat_id, source.evidence_id),
-        ).fetchone()
-        if stored is None or stored[0] != text or stored[1] is not None:
-            return None
-    if scale is None:
-        return None
-    if scale.unit == "rounds":
-        if number != number.to_integral_value():
-            return None
-    elif number > 10:
-        return None
-    return scale, text
 
 
 def compare_community(connection: sqlite3.Connection, row: StatComparison, a: EvaluatedRating, b: EvaluatedRating) -> None:

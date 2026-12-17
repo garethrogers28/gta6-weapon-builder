@@ -13,16 +13,29 @@ docs/database-design.md:
 - A rating is calculated only when the change, its scale, the calculation
   method and the base rating are all verified, using exact Decimal arithmetic.
   A community-sourced base rating is never used for this.
+- Community estimates are a separate, labelled path. They apply only to a
+  stat that has no verified result and a MetaForge base rating on a
+  documented community scale. The project owner's gameplay observation that
+  modification effects add together is the basis for summing the numerical
+  changes in the selected modifications' MetaForge notes. Stats a numerical
+  note does not mention gain nothing from it, which is an estimation
+  assumption. A modification with no numerical note makes every estimate
+  unavailable, because its effect is unknown. Nothing is rounded or capped.
 """
 
+import re
 import sqlite3
 from collections.abc import Mapping
 from dataclasses import dataclass
 from decimal import Decimal, Inexact, Rounded, localcontext
 
+from app.metaforge import SOURCE_URL, parse_note_changes
 from app.schemas.build_api import (
     BuildEvaluation,
     CombinationStatus,
+    CommunityChange,
+    CommunityEstimate,
+    CommunityScale,
     DisplayedChange,
     EvaluatedRating,
 )
@@ -52,6 +65,14 @@ METHOD_NOT_ESTABLISHED = "Calculation method not established"
 BASE_NOT_VERIFIED = "Base rating not verified"
 BASE_NOT_ON_SAME_SCALE = "Base rating is not a verified number on the same scale"
 NOT_EXACT = "The result cannot be calculated exactly"
+ESTIMATE_OUT_OF_RANGE = "Calculated estimate exceeds the supported rating range."
+
+SCALE_GUIDE = "https://metaforge.app/gta-6/best-weapons-gta-6"
+COMMUNITY_SCALES = {
+    field: CommunityScale(field=field, unit="points_out_of_10", source_url=SCALE_GUIDE)
+    for field in ("damage", "accuracy", "handling", "range")
+}
+COMMUNITY_SCALES["magazine"] = CommunityScale(field="magazine", unit="rounds", source_url=SCALE_GUIDE)
 
 # The most digits a calculated result may have. Decimal raises an error,
 # rather than rounding, if a result would need more.
@@ -92,7 +113,8 @@ def evaluate_build(
     """Evaluate a build, or return None if the weapon is not confirmed for the request.
 
     Raises SelectionError when a selected attachment cannot be selected.
-    Provider notes are only passed through for display; they never change a rating.
+    Verified results are worked out first. Stats still unavailable afterwards
+    may receive a labelled community estimate from the provider notes.
     """
     weapon = get_weapon_detail(connection, weapon_id, request, modification_categories, modification_notes)
     if weapon is None:
@@ -114,11 +136,16 @@ def evaluate_build(
         else:
             ratings.append(evaluate_effect(connection, weapon_id, attachment_set_id, base_rating, request))
 
+    community_estimate = None
+    if selected_attachments and combination.status != "combination_not_possible":
+        community_estimate = add_community_estimates(connection, selected_attachments, ratings)
+
     return BuildEvaluation(
         weapon_id=weapon_id,
         selected_attachments=selected_attachments,
         combination=combination,
         build_valid=combination.status != "combination_not_possible",
+        community_estimate=community_estimate,
         ratings=ratings,
     )
 
@@ -573,3 +600,158 @@ def add_exactly(base_text: str, change_text: str) -> str | None:
             return None
     # "f" writes the number without an exponent, for example "150" rather than "1.5E+2".
     return format(result, "f")
+
+
+# ---------------------------------------------------------------------------
+# Community estimates
+# ---------------------------------------------------------------------------
+
+
+def community_value(connection: sqlite3.Connection, rating: EvaluatedRating) -> tuple[CommunityScale, str] | None:
+    """Return the documented community scale and value text that a rating can be compared on, or None."""
+    if rating.value_source == "community_estimate":
+        # Calculated in this request from a checked base value. Estimates
+        # outside the scale are already unavailable.
+        if not rating.available or rating.value is None or rating.community_scale is None:
+            return None
+        return rating.community_scale, rating.value.display_value
+    if rating.value_source != "base_rating" or rating.effect_kind is not None:
+        return None
+    return community_base_value(connection, rating.stat_id, rating.value, rating.evidence)
+
+
+def community_base_value(
+    connection: sqlite3.Connection, stat_id: int, value: RatingValue | None, evidence: list
+) -> tuple[CommunityScale, str] | None:
+    """Only accept resolved, unmodified importer claims, never a number inferred from a label or bar."""
+    if value is None or value.presentation != "value" or not value.numbers_and_scales_agree:
+        return None
+    text = value.display_value
+    if not text or not re.fullmatch(r"[0-9]+(?:\.[0-9]+)?", text):
+        return None
+    scale = None
+    for source in evidence:
+        if source.source_type != "community_source" or source.source_url != SOURCE_URL:
+            return None
+        match = re.fullmatch(r"MetaForge weapons/[^:]+: provider stats\.([a-z_]+)", source.notes or "")
+        documented = COMMUNITY_SCALES.get(match[1]) if match else None
+        if documented is None or (scale is not None and documented != scale):
+            return None
+        scale = documented
+        # The public catalogue deliberately withholds numeric fields for community claims.
+        stored = connection.execute(
+            "SELECT numeric_value, scale_id FROM base_ratings WHERE stat_id = ? AND evidence_id = ?",
+            (stat_id, source.evidence_id),
+        ).fetchone()
+        if stored is None or stored[0] != text or stored[1] is not None:
+            return None
+    if scale is None or not within_community_scale(scale, text):
+        return None
+    return scale, text
+
+
+def within_community_scale(scale: CommunityScale, text: str) -> bool:
+    """MetaForge documents ratings out of 10 (0 and 10 included) and magazines in whole rounds."""
+    number = Decimal(text)
+    if scale.unit == "rounds":
+        return number >= 0 and number == number.to_integral_value()
+    return 0 <= number <= 10
+
+
+def add_community_estimates(
+    connection: sqlite3.Connection, selected_attachments: list[AttachmentOption], ratings: list[EvaluatedRating]
+) -> CommunityEstimate | None:
+    """Estimate stats that have no verified result and a MetaForge base rating.
+
+    Verified results are never replaced. Returns None when no stat qualifies.
+    """
+    candidates = []
+    for index, rating in enumerate(ratings):
+        base_rating = rating.base_rating
+        if rating.available or not base_rating.available or base_rating.verification != "community":
+            continue
+        base_value = community_base_value(connection, base_rating.stat_id, base_rating.value, base_rating.evidence)
+        if base_value is not None:
+            candidates.append((index, base_value))
+    if not candidates:
+        return None
+
+    changes_by_attachment = []
+    unknown_effects = []
+    for option in selected_attachments:
+        changes = None
+        if option.provider_note is not None:
+            changes = parse_note_changes(option.provider_note.text)
+        if changes is None:
+            unknown_effects.append(option.name)
+        else:
+            changes_by_attachment.append((option, changes))
+
+    if unknown_effects:
+        # An unknown effect could change any stat, so no estimate is complete.
+        reason = f"No numerical MetaForge effect for {', '.join(unknown_effects)}, so customised ratings cannot be estimated."
+        for index, _ in candidates:
+            ratings[index] = unavailable_rating(ratings[index].base_rating, reason)
+        return CommunityEstimate(complete=False, reason=reason)
+
+    for index, (scale, base_text) in candidates:
+        ratings[index] = estimate_rating(ratings[index].base_rating, scale, base_text, changes_by_attachment)
+    return CommunityEstimate(complete=True, reason=None)
+
+
+def estimate_rating(
+    base_rating: BaseRatingField,
+    scale: CommunityScale,
+    base_text: str,
+    changes_by_attachment: list[tuple[AttachmentOption, dict[str, str]]],
+) -> EvaluatedRating:
+    contributions = []
+    total = "0"
+    for option, changes in changes_by_attachment:
+        change = changes.get(scale.field)
+        if change is None:
+            # The note gives numbers for other stats only. Treating that as no
+            # change to this stat is the approved estimation assumption.
+            continue
+        contributions.append(CommunityChange(
+            attachment_id=option.attachment_id, attachment_name=option.name, change=change, note=option.provider_note,
+        ))
+        total = add_exactly(total, change)
+        if total is None:
+            return unavailable_rating(base_rating, NOT_EXACT)
+
+    result = add_exactly(base_text, total)
+    if result is None:
+        return unavailable_rating(base_rating, NOT_EXACT)
+    if not within_community_scale(scale, result):
+        rating = unavailable_rating(base_rating, ESTIMATE_OUT_OF_RANGE)
+        rating.community_scale = scale
+        rating.community_changes = contributions
+        return rating
+
+    change_from_base = "0" if Decimal(total) == 0 else format(Decimal(total), "+f")
+    return EvaluatedRating(
+        stat_id=base_rating.stat_id,
+        stat_name=base_rating.stat_name,
+        base_rating=base_rating,
+        available=True,
+        value=RatingValue(
+            presentation="value",
+            display_text=result,
+            display_value=result,
+            numeric_value=None,
+            scale_id=None,
+            numbers_and_scales_agree=True,
+            scale_verified=False,
+            scale_description=None,
+        ),
+        verification="community",
+        value_source="community_estimate",
+        reason=None,
+        effect_kind=None,
+        displayed_change=None,
+        evidence=base_rating.evidence,
+        community_scale=scale,
+        change_from_base=change_from_base,
+        community_changes=contributions,
+    )

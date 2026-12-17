@@ -141,7 +141,8 @@ class ModificationCategory(BaseModel):
 class ProviderNote(BaseModel):
     """MetaForge's free-text note for one modification on one weapon, exactly as supplied.
 
-    Display only: it is never parsed or used to change a rating.
+    Never stored. Its numerical parts are read only for labelled community
+    estimates; the text itself is shown unchanged.
     """
 
     text: str

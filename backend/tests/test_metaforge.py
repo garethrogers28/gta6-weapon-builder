@@ -15,11 +15,13 @@ from app.db.initialise import initialise_database
 from app.db.load_catalogue import CatalogueLoadError, add_catalogue_records, count_records
 from app.main import app
 from app.metaforge import (
-    ID_TABLES, ImportRefused, SnapshotError, dry_run, import_snapshot, main, read_modification_categories,
-    read_modification_metadata, read_snapshot,
+    ID_TABLES, ImportRefused, SnapshotError, dry_run, import_snapshot, main, parse_note_changes,
+    read_modification_categories, read_modification_metadata, read_snapshot,
 )
 from app.metaforge_images import audit_images
-from app.schemas.catalogue_file import BaseRating, CatalogueFile, Evidence, EvidenceReview, GameVersion, WeaponName
+from app.schemas.catalogue_file import (
+    AttachmentCompatibility, AttachmentSet, BaseRating, CatalogueFile, Evidence, EvidenceReview, GameVersion, WeaponName,
+)
 from app.services.builds import evaluate_build
 from app.services.catalogue import get_weapon_detail, list_weapons
 from app.services.comparison import compare_builds
@@ -60,6 +62,22 @@ class MetaForgeTests(unittest.TestCase):
         self.path.write_text(json.dumps({
             "weapons": weapons, "weapon-modifications": list(modifications), **extras,
         }), encoding="utf-8-sig")
+
+    def test_reads_numerical_changes_from_notes_without_guessing(self):
+        cases = {
+            "+0.4 Handling, -0.4 Range": {"handling": "+0.4", "range": "-0.4"},
+            "+5 Mag Size": {"magazine": "+5"},
+            "+0.3 Accuracy, Slight zoom when aiming.": {"accuracy": "+0.3"},
+            "Toggle view while aiming.": None,
+            "+1 Fiction": None,
+            "+1 Damage, +2 Damage": None,
+            "+1 Damage, Adds 2 rounds.": None,
+            "+.5 Damage": None,
+            "": None,
+        }
+        for text, expected in cases.items():
+            with self.subTest(text=text):
+                self.assertEqual(parse_note_changes(text), expected)
 
     def test_reads_weapon_specific_notes_exactly_and_ignores_other_text(self):
         first, second, third = fictional_weapon("first"), fictional_weapon("second"), fictional_weapon("third")
@@ -492,7 +510,7 @@ class MetaForgeImportTests(unittest.TestCase):
         self.assertTrue(all(not rating.available for rating in build.ratings))
         self.assertTrue(all(rating.value_source is None for rating in build.ratings))
 
-    def test_notes_follow_each_weapon_and_never_change_ratings_or_evidence(self):
+    def test_notes_follow_each_weapon_and_unrecognised_notes_never_change_ratings_or_evidence(self):
         shared = fictional_modification(
             self.weapon, compatible_weapons=[reference(self.weapon), reference(self.second)],
             weapon_prices=[
@@ -711,6 +729,203 @@ class MetaForgeImportTests(unittest.TestCase):
         import_snapshot(self.path, self.database)
         rows = self.compare_imported([1])
         self.assertTrue(all(row.difference is None and row.community_scale is None for row in rows.values()))
+
+    def import_noted(self, *modifications):
+        self.write_snapshot([self.weapon, self.second], modifications)
+        import_snapshot(self.path, self.database)
+        return read_modification_metadata(self.path)
+
+    def noted(self, slug, subcategory, effect, weapon=None):
+        weapon = weapon or self.weapon
+        return fictional_modification(weapon, slug, name=f"Fictional {slug}", subcategory=subcategory, weapon_prices=[
+            {"weapon": weapon["name"], "included": False, "price": None, "effect": effect},
+        ])
+
+    def evaluate_noted(self, metadata, weapon_id, *slugs):
+        connection = self.connect()
+        request = ScopeRequest()
+        detail = get_weapon_detail(connection, weapon_id, request, metadata.categories, metadata.notes)
+        ids = {option.category.provider_slug: option.attachment_id for option in detail.attachments}
+        return evaluate_build(connection, weapon_id, [ids[slug] for slug in slugs], request,
+                              metadata.categories, metadata.notes)
+
+    def test_community_estimates_add_exactly_and_leave_unmentioned_stats_at_base(self):
+        metadata = self.import_noted(
+            self.noted("fictional-trigger", "Trigger", "+0.15 Damage, +0.1 Handling"),
+            self.noted("fictional-scope", "Sight", "+0.2 Accuracy, Slight fictional zoom."),
+            self.noted("fictional-magazine", "Magazine", "+5 Mag Size"),
+        )
+        original_database = self.database.read_bytes()
+
+        plain = self.evaluate_noted(metadata, 1)
+        self.assertIsNone(plain.community_estimate)
+        self.assertTrue(all(rating.value_source in ("base_rating", None) for rating in plain.ratings))
+
+        build = self.evaluate_noted(metadata, 1, "fictional-trigger", "fictional-scope", "fictional-magazine")
+        self.assertEqual(build.combination.status, "combination_not_verified")
+        self.assertEqual((build.community_estimate.complete, build.community_estimate.reason), (True, None))
+        ratings = {rating.stat_name: rating for rating in build.ratings}
+        expected = {"Damage": ("1.40", "+0.15"), "Accuracy": ("0.2", "+0.2"), "Handling": ("2.1", "+0.1"),
+                    "Range": ("3", "0"), "Magazine": ("9", "+5")}
+        for label, (value, change) in expected.items():
+            rating = ratings[label]
+            self.assertEqual((rating.value.display_value, rating.change_from_base), (value, change), label)
+            self.assertEqual((rating.value_source, rating.verification), ("community_estimate", "community"))
+            self.assertFalse(rating.value.scale_verified)
+            self.assertIsNone(rating.value.numeric_value)
+            self.assertEqual(rating.evidence, rating.base_rating.evidence)
+        self.assertEqual(ratings["Range"].community_changes, [])
+        [scope_change] = ratings["Accuracy"].community_changes
+        self.assertEqual((scope_change.change, scope_change.note.text), ("+0.2", "+0.2 Accuracy, Slight fictional zoom."))
+        self.assertEqual(ratings["Magazine"].community_scale.unit, "rounds")
+        self.assertFalse(ratings["Fire rate"].available)
+        self.assertIsNone(ratings["Fire rate"].value_source)
+
+        # Removing every selection restores the unmodified base ratings.
+        self.assertEqual(self.evaluate_noted(metadata, 1).ratings, plain.ratings)
+        self.assertEqual(self.database.read_bytes(), original_database)
+
+    def test_missing_or_qualitative_notes_make_every_estimate_unavailable(self):
+        metadata = self.import_noted(
+            self.noted("fictional-trigger", "Trigger", "+0.1 Handling"),
+            self.noted("fictional-scope", "Sight", "Fictional view toggle."),
+            self.noted("fictional-grip", "Grip", None),
+            self.noted("fictional-stock", "Stock", "+1 Fiction"),
+        )
+        for slug in ("fictional-scope", "fictional-grip", "fictional-stock"):
+            with self.subTest(slug=slug):
+                build = self.evaluate_noted(metadata, 1, "fictional-trigger", slug)
+                self.assertFalse(build.community_estimate.complete)
+                self.assertIn(f"Fictional {slug}", build.community_estimate.reason)
+                self.assertNotIn("Fictional fictional-trigger", build.community_estimate.reason)
+                self.assertTrue(all(not rating.available for rating in build.ratings))
+                self.assertTrue(all(rating.value_source is None for rating in build.ratings))
+
+    def test_notes_are_never_transferred_between_weapons(self):
+        shared = self.noted("fictional-trigger", "Trigger", "+0.1 Handling")
+        shared["compatible_weapons"].append(reference(self.second))
+        shared["weapon_prices"].append({"weapon": self.second["name"], "included": False, "price": None})
+        metadata = self.import_noted(shared)
+        self.assertEqual(self.evaluate_noted(metadata, 1, "fictional-trigger").community_estimate.complete, True)
+        other = self.evaluate_noted(metadata, 2, "fictional-trigger")
+        self.assertFalse(other.community_estimate.complete)
+        self.assertTrue(all(not rating.available for rating in other.ratings))
+
+    def test_estimates_outside_the_scale_are_unavailable_without_clamping(self):
+        # Fictional base values: Damage 1.25, Accuracy 0, Handling 2, Range 3, Magazine 4.
+        cases = {
+            "-0.1 Accuracy, +8 Handling, -3 Range": {"Accuracy": None, "Handling": "10", "Range": "0"},
+            "+8.76 Damage, -4 Mag Size": {"Damage": None, "Magazine": "0"},
+            "-5 Mag Size": {"Magazine": None},
+            "+0.5 Mag Size": {"Magazine": None},
+        }
+        for number, (effect, expected) in enumerate(cases.items()):
+            with self.subTest(effect=effect):
+                self.database = self.database.with_name(f"case-{number}.db")
+                initialise_database(self.database)
+                metadata = self.import_noted(self.noted("fictional-trigger", "Trigger", effect))
+                build = self.evaluate_noted(metadata, 1, "fictional-trigger")
+                ratings = {rating.stat_name: rating for rating in build.ratings}
+                for label, value in expected.items():
+                    if value is None:
+                        self.assertFalse(ratings[label].available, label)
+                        self.assertEqual(ratings[label].reason, "Calculated estimate exceeds the supported rating range.")
+                    else:
+                        self.assertEqual(ratings[label].value.display_value, value, label)
+                comparison = compare_builds(self.connect(), build, self.evaluate_noted(metadata, 2), ScopeRequest())
+                for row in comparison.stats:
+                    if expected.get(row.stat_name, "valid") is None:
+                        self.assertIsNone(row.difference)
+                        self.assertIsNone(row.higher_build)
+
+    def test_verified_and_conflicting_base_ratings_are_never_estimated(self):
+        metadata = self.import_noted(self.noted("fictional-trigger", "Trigger", "+1 Damage, +1 Accuracy, +1 Range"))
+        with contextlib.closing(open_connection(self.database)) as connection:
+            damage_id, accuracy_id = connection.execute(
+                "SELECT (SELECT id FROM stat_definitions WHERE display_name = 'Damage'),"
+                " (SELECT id FROM stat_definitions WHERE display_name = 'Accuracy')"
+            ).fetchone()
+            next_id = connection.execute("SELECT max(id) FROM evidence").fetchone()[0] + 1
+        self.add_records(
+            evidence=[self.gameplay_evidence(next_id), self.gameplay_evidence(next_id + 1)],
+            evidence_reviews=[self.review(1, next_id, "verified"), self.review(2, next_id + 1, "inconclusive")],
+            base_ratings=[
+                BaseRating(id=100, weapon_id=1, stat_id=damage_id, presentation="value",
+                           display_value="7", numeric_value="7", evidence_id=next_id),
+                BaseRating(id=101, weapon_id=1, stat_id=accuracy_id, presentation="value",
+                           display_value="8", numeric_value="8", evidence_id=next_id + 1),
+            ],
+        )
+        ratings = {rating.stat_name: rating for rating in self.evaluate_noted(metadata, 1, "fictional-trigger").ratings}
+        self.assertEqual(ratings["Damage"].base_rating.verification, "verified")
+        self.assertFalse(ratings["Damage"].available)
+        self.assertNotEqual(ratings["Damage"].value_source, "community_estimate")
+        self.assertFalse(ratings["Accuracy"].available)
+        self.assertEqual(ratings["Accuracy"].base_rating.reason, UNVERIFIED_SOURCES_DISAGREE)
+        self.assertEqual((ratings["Range"].value.display_value, ratings["Range"].value_source), ("4", "community_estimate"))
+
+    def test_estimates_compare_independently_with_exact_differences(self):
+        metadata = self.import_noted(
+            self.noted("fictional-trigger", "Trigger", "+0.3 Damage"),
+            self.noted("fictional-barrel", "Barrel", "-0.3 Damage"),
+        )
+        connection = self.connect()
+        same_weapon = compare_builds(
+            connection,
+            self.evaluate_noted(metadata, 1, "fictional-trigger"),
+            self.evaluate_noted(metadata, 1, "fictional-barrel"),
+            ScopeRequest(),
+        )
+        damage = next(row for row in same_weapon.stats if row.stat_name == "Damage")
+        self.assertEqual((damage.rating_a.value.display_value, damage.rating_b.value.display_value), ("1.55", "0.95"))
+        self.assertEqual((damage.difference_a, damage.difference_b, damage.higher_build), ("+0.60", "-0.60", "A"))
+        self.assertIsNone(damage.winner)
+        handling = next(row for row in same_weapon.stats if row.stat_name == "Handling")
+        self.assertEqual((handling.difference, handling.higher_build), ("0", None))
+
+        against_base = compare_builds(
+            connection, self.evaluate_noted(metadata, 1, "fictional-barrel"), self.evaluate_noted(metadata, 1),
+            ScopeRequest(),
+        )
+        damage = next(row for row in against_base.stats if row.stat_name == "Damage")
+        self.assertEqual((damage.difference_a, damage.higher_build), ("-0.30", "B"))
+        self.assertEqual(damage.rating_b.value_source, "base_rating")
+
+    def test_an_incompatible_combination_produces_no_estimate_or_comparison(self):
+        metadata = self.import_noted(
+            self.noted("fictional-trigger", "Trigger", "+0.3 Damage"),
+            self.noted("fictional-barrel", "Barrel", "-0.1 Handling"),
+        )
+        connection = self.connect()
+        detail = get_weapon_detail(connection, 1, ScopeRequest(), metadata.categories, metadata.notes)
+        ids = sorted(option.attachment_id for option in detail.attachments)
+        next_evidence = connection.execute("SELECT max(id) FROM evidence").fetchone()[0] + 1
+        next_set = (connection.execute("SELECT max(id) FROM attachment_sets").fetchone()[0] or 0) + 1
+        next_review = (connection.execute("SELECT max(id) FROM evidence_reviews").fetchone()[0] or 0) + 1
+        next_finding = (connection.execute("SELECT max(id) FROM attachment_compatibility").fetchone()[0] or 0) + 1
+        self.add_records(
+            evidence=[self.gameplay_evidence(next_evidence)],
+            evidence_reviews=[self.review(next_review, next_evidence, "verified")],
+            attachment_sets=[AttachmentSet(id=next_set, weapon_id=1, attachment_ids=ids)],
+            attachment_compatibility=[AttachmentCompatibility(
+                id=next_finding, attachment_set_id=next_set, finding="incompatible", evidence_id=next_evidence)],
+        )
+
+        build = self.evaluate_noted(metadata, 1, "fictional-trigger", "fictional-barrel")
+        self.assertEqual(build.combination.status, "combination_not_possible")
+        self.assertFalse(build.build_valid)
+        self.assertIsNone(build.community_estimate)
+        self.assertTrue(all(not rating.available and rating.value_source is None for rating in build.ratings))
+        self.assertTrue(all(rating.change_from_base is None for rating in build.ratings))
+
+        # Each modification alone still has its own estimate; only the combination is blocked.
+        self.assertTrue(self.evaluate_noted(metadata, 1, "fictional-trigger").community_estimate.complete)
+
+        comparison = compare_builds(connection, build, self.evaluate_noted(metadata, 2), ScopeRequest())
+        self.assertFalse(comparison.comparison_valid)
+        for row in comparison.stats:
+            self.assertEqual(row.reason, "An incompatible build cannot be compared.")
+            self.assertEqual((row.difference, row.difference_a, row.higher_build, row.winner), (None, None, None, None))
 
     def test_cli_requires_an_explicit_import_target(self):
         for arguments in (["--import", str(self.path)], ["--dry-run", "--database", str(self.database), str(self.path)],

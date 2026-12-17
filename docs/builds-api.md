@@ -60,7 +60,7 @@ whole:
 |---|---|---|
 | `no_attachments` | No attachments selected | The base ratings are shown. |
 | `single_attachment` | Confirmed compatible | One individually confirmed attachment. |
-| `single_attachment_community` | Community-reported compatible | One attachment that only MetaForge reports as compatible. `reason` is "Reported compatible by MetaForge; not verified in game". Every rating is Data unavailable, because no effects are applied. |
+| `single_attachment_community` | Community-reported compatible | One attachment that only MetaForge reports as compatible. `reason` is "Reported compatible by MetaForge; not verified in game". Ratings are community estimates where possible, otherwise Data unavailable. |
 | `combination_verified` | Combination verified | Verified evidence confirms this exact set of attachments is compatible. |
 | `combination_not_verified` | Combination not verified | This exact combination is not verified. `reason` says why, for example "No compatibility record for this exact combination", "Not yet reviewed", "Values vary or conflict" or "Combination reported by MetaForge only; not verified in game". |
 | `combination_not_possible` | Not possible in game | Verified evidence shows this exact combination is incompatible. |
@@ -69,7 +69,8 @@ The combination's `evidence` is the compatibility evidence for the exact set,
 when there is a set.
 
 `build_valid` is `false` only for `combination_not_possible`. An unverified
-combination can still be explored, but none of its stats are available.
+combination can still be explored. Its stats have no verified results, but
+may have community estimates.
 
 ## Ratings
 
@@ -82,8 +83,10 @@ order as the weapon's base ratings. Each entry has:
   - `base_rating`: no attachments are selected, or a verified effect says the stat is unchanged.
   - `recorded_final_rating`: the rating a source records with these attachments fitted.
   - `calculated`: the backend added a verified change to the base rating. The game itself does not display this number, so `display_value` is `null`.
+  - `community_estimate`: a community estimate from MetaForge notes. See [Community estimates](#community-estimates).
 - `effect_kind`: the kind of effect used, or `null`.
-- `verification`: `"verified"`, `"community"` or `null`. It is `"community"` only for a community-sourced base rating with no attachments selected; community values never support attachment calculations.
+- `verification`: `"verified"`, `"community"` or `null`. It is `"community"` for a community-sourced base rating or a community estimate, never `"verified"`.
+- `community_scale`, `change_from_base`, `community_changes`: set for community estimates (see below), otherwise `null`, `null` and `[]`.
 - `displayed_change`: for a `numeric_change` effect, the change exactly as a source records it, with whether its scale and calculation method are verified. It is shown even when it cannot be applied.
 - `evidence`: the effect's sources, or the base rating's sources when no attachments are selected.
 
@@ -92,9 +95,9 @@ order as the weapon's base ratings. Each entry has:
 | Situation | Result |
 |---|---|
 | No attachments selected | The base rating, verified or community sourced. |
-| `single_attachment_community` | Data unavailable: "Attachment compatibility is community sourced; effects are not applied". |
+| `single_attachment_community` | A community estimate where possible, otherwise Data unavailable: "Attachment compatibility is community sourced; effects are not applied". |
 | `combination_not_possible` | Data unavailable: "Not possible in game". |
-| `combination_not_verified` | Data unavailable: "Combination not verified". Individual effects are never added together. |
+| `combination_not_verified` | A community estimate where possible, otherwise Data unavailable: "Combination not verified". Verified effects for individual attachments are never added together. |
 | No effect recorded for the exact set | Data unavailable: "Effect not yet researched". A missing effect never means unchanged. |
 | An effect of kind `unknown` | Data unavailable: "Effect reviewed; not established". |
 | An effect that is unreviewed, disputed, conflicting or scoped to another version or platform | Data unavailable, with the evidence reason. |
@@ -111,6 +114,28 @@ A change is added to the base rating only when:
 5. The base rating is a number on the same verified scale, with its sources agreeing on the number and scale. Otherwise: "Base rating is not a verified number on the same scale".
 6. The change was recorded against a base rating that is currently verified. Otherwise: "Effect was recorded against a base rating that is not currently verified".
 7. The result can be worked out exactly with Python's `Decimal`. Otherwise: "The result cannot be calculated exactly".
+
+### Community estimates
+
+When a stat has no verified result and its base rating is a MetaForge value
+on a documented community scale, the backend adds together the numerical
+changes in the selected modifications' weapon-specific MetaForge notes. The
+full rules are in
+[database-design.md](database-design.md#community-sourced-information).
+
+- The response has `community_estimate`: `null` when no estimate was
+  attempted, otherwise `{"complete": true, "reason": null}` or
+  `{"complete": false, "reason": "No numerical MetaForge effect for ?"}`.
+  When incomplete, every estimated stat is Data unavailable with that reason.
+- An estimated rating has `value_source: "community_estimate"`,
+  `verification: "community"`, the base rating's `evidence`, a
+  `community_scale`, and `change_from_base` with an explicit sign (`"0"`
+  when there is no change). `community_changes` lists each modification
+  whose note mentions the stat: `attachment_id`, `attachment_name`, `change`
+  and the original `note`.
+- An estimate outside the documented scale is Data unavailable with the
+  reason "Calculated estimate exceeds the supported rating range." It still
+  lists its `community_changes`.
 
 ## Example response
 
@@ -212,7 +237,7 @@ across builds. Per-build scope fields are rejected. The same `404`, `422` and
 snapshot without saving them.
 
 The response contains `build_a` and `build_b` (each with `weapon_id`,
-`selected_attachments`, `combination` and `build_valid`), `comparison_valid`,
+`selected_attachments`, `combination`, `build_valid` and `community_estimate`), `comparison_valid`,
 and `stats`. An incompatible combination returns HTTP 200 with
 `comparison_valid: false`, the combination explanation and no differences or
 winners. An unverified combination can be explored but yields no comparable
@@ -234,7 +259,7 @@ Each `stats` entry has:
 | `reason` | Why a difference or winner is unavailable, otherwise `null`. Each rating also retains its own reason. |
 
 Verified ratings require the same verified scale record. Separately, two
-community base values must have matching importer field identities and
+community values (base ratings or community estimates) must have matching importer field identities and
 [documented MetaForge scales](database-design.md#community-sourced-information).
 The API preserves both original rating sources and returns the guide URL in
 `community_scale`, not `scale_evidence`. Community comparisons never declare

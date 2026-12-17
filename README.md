@@ -38,7 +38,9 @@ category, game version and platform. Open a card for its details, then choose
 **Customise this weapon**. Open a modification category to pick one option.
 Picking another replaces it without changing other categories. **Default**
 clears just that category, and **Reset selections** clears the whole build.
-Only verified effects change a rating. Open **Sources** or
+Verified effects change a rating. Where none exist, numerical MetaForge
+notes give a community estimate shown beside the base value with its change,
+for example 20 (+5); see below. Open **Sources** or
 **Rating details** to inspect provenance and verification. Missing values show
 **Data unavailable**. Version and platform filters appear only when options
 exist. Calculated ratings remain distinct from recorded values.
@@ -67,7 +69,9 @@ verified direction always takes precedence. The other cell stays neutral, and
 the signed differences remain visible so colour is never the only cue. Screen
 readers also announce Better, Worse, Higher or Lower.
 Equal values show **No difference**.
-There is no overall winner.
+There is no overall winner. Customised community estimates are compared in
+the same way, and the key above the table notes that they may differ from
+in-game results.
 
 By default the frontend calls the backend at `http://127.0.0.1:8000`. To use a
 different address, copy `frontend\.env.example` to `frontend\.env.local` and
@@ -244,12 +248,22 @@ Damage, Accuracy, Handling and Range are ratings out of 10. Magazine counts
 rounds. Damage here is the rating, not the guide's damage-per-shot column.
 Open **Rating details** for the scale source and each underlying claim.
 No re-import or migration is needed. A community-reported attachment can
-be selected, but every rating then shows **Data unavailable**, because no
-attachment effects are imported. Provider prices and descriptions are not
+be selected. Provider prices and descriptions are not
 imported. Weapon-specific MetaForge effect notes are shown, exactly as
 written, under the matching option in the builder and comparison pickers.
-They are read from the local snapshot, never stored or used in ratings, and
-an option without a note has no MetaForge effect information. In the current
+They are read from the local snapshot and never stored. An option without a
+note has no MetaForge effect information.
+
+**Community estimates:** the project owner observed in gameplay that
+modification effects add together, so numerical changes in the selected
+options' notes (for example `+0.4 Handling, -0.4 Range`) are added to the
+MetaForge base value with exact decimals. A stat a numerical note does not
+mention is treated as unchanged by that option, an estimation assumption.
+If any selected option has no numerical note, every estimate is unavailable
+and the builder names the option responsible. An estimate outside 0?10, or
+a negative or fractional magazine, is unavailable rather than clamped.
+Estimates are labelled as community estimates, never verified, and verified
+results always take precedence. See [database-design.md](docs/database-design.md#community-sourced-information). In the current
 snapshot only some Girardi ES9 and Hawk & Little Mediator options have notes.
 Image references are neither downloaded nor
 loaded; the app keeps its placeholders unless separate depiction and
@@ -291,11 +305,12 @@ call MetaForge on page loads.
   information is community sourced, not verified in game. Someone must review
   sources and load verified records. Without evidence, values and permissions
   are unavailable.
-- The imported snapshot lacks Fire rate, game version, platform and usable
-  attachment effects. Updating changed MetaForge
+- The imported snapshot lacks Fire rate, game version, platform and verified
+  attachment effects; only some options have numerical notes for estimates. Updating changed MetaForge
   values needs an approved refresh workflow.
-- A combination's effects must be verified for that exact set; individual
-  effects are never combined. Verified comparisons require the same verified
+- A combination's verified effects must be recorded for that exact set;
+  individual verified effects are never combined. Community estimates add
+  MetaForge notes together, but leave the combination unverified. Verified comparisons require the same verified
   scale. Community comparisons never mix with verified ratings and have no
   supported winner direction. Equal values show **No difference**. Bar-only ratings are
   displayed as text, not estimated.

@@ -8,7 +8,14 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from app.schemas.catalogue_api import AttachmentOption, BaseRatingField, EvidenceSource, RatingValue, Verification
+from app.schemas.catalogue_api import (
+    AttachmentOption,
+    BaseRatingField,
+    EvidenceSource,
+    ProviderNote,
+    RatingValue,
+    Verification,
+)
 
 # A limit on the request size, not a claim about the game. It stops an
 # unreasonably large request from being processed.
@@ -83,27 +90,58 @@ class DisplayedChange(BaseModel):
     method_evidence: list[EvidenceSource]
 
 
+class CommunityScale(BaseModel):
+    field: Literal["damage", "accuracy", "handling", "range", "magazine"]
+    unit: Literal["points_out_of_10", "rounds"]
+    source_url: str
+
+
+class CommunityChange(BaseModel):
+    """One selected modification's MetaForge change to one stat, used in a community estimate."""
+
+    attachment_id: int
+    attachment_name: str
+    # Signed, exactly as written in the note, for example "+0.4".
+    change: str
+    note: ProviderNote
+
+
 class EvaluatedRating(BaseModel):
     stat_id: int
     stat_name: str
     base_rating: BaseRatingField
     available: bool
     value: RatingValue | None
-    # "community" only for a community-sourced base rating with no
-    # attachments selected. Comparison scales do not authorise effects.
+    # "community" for a community-sourced base rating with no attachments
+    # selected, or for a community estimate. Never "verified" for either.
     verification: Verification | None
     # How the value was obtained:
     #   base_rating           - no attachments, or a verified "unchanged" effect
     #   recorded_final_rating - the rating the game displays with the set fitted
     #   calculated            - worked out from a verified change and method;
     #                           never displayed by the game itself
-    value_source: Literal["base_rating", "recorded_final_rating", "calculated"] | None
+    #   community_estimate    - a MetaForge base rating plus the MetaForge
+    #                           changes in the selected modifications' notes
+    value_source: Literal["base_rating", "recorded_final_rating", "calculated", "community_estimate"] | None
     reason: str | None
     effect_kind: Literal["final_rating", "numeric_change", "unchanged", "unknown"] | None
     displayed_change: DisplayedChange | None
     # The effect's evidence, or the base rating's evidence when no
-    # attachments are selected.
+    # attachments are selected or for a community estimate.
     evidence: list[EvidenceSource]
+    # Community estimates only. change_from_base is the signed total of
+    # community_changes, "0" when they cancel out.
+    community_scale: CommunityScale | None = None
+    change_from_base: str | None = None
+    community_changes: list[CommunityChange] = Field(default_factory=list)
+
+
+class CommunityEstimate(BaseModel):
+    """Whether the selected modifications all have numerical MetaForge information."""
+
+    complete: bool
+    # Why estimates are unavailable when incomplete.
+    reason: str | None
 
 
 class BuildSummary(BaseModel):
@@ -112,16 +150,12 @@ class BuildSummary(BaseModel):
     combination: CombinationStatus
     # False when the evidence shows the combination is not possible in game.
     build_valid: bool
+    # Set when customised ratings were estimated from MetaForge notes.
+    community_estimate: CommunityEstimate | None = None
 
 
 class BuildEvaluation(BuildSummary):
     ratings: list[EvaluatedRating]
-
-
-class CommunityScale(BaseModel):
-    field: Literal["damage", "accuracy", "handling", "range", "magazine"]
-    unit: Literal["points_out_of_10", "rounds"]
-    source_url: str
 
 
 class StatComparison(BaseModel):

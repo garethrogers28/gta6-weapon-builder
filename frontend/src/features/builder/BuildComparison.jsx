@@ -9,7 +9,7 @@ import UnavailableNotice from '../catalogue/UnavailableNotice.jsx';
 import WeaponImage from '../catalogue/WeaponImage.jsx';
 import AttachmentPicker from './AttachmentPicker.jsx';
 import { describeComparisonCell } from './comparisonCells.js';
-import { CombinationBanner, EvaluatedValue, RatingDetails } from './WeaponBuilder.jsx';
+import { CombinationBanner, EstimateNotice, EvaluatedValue, RatingDetails } from './WeaponBuilder.jsx';
 
 function BuildOptions({ build, scope, onChange }) {
   const weapon = useApiData(
@@ -54,7 +54,7 @@ function BuildOptions({ build, scope, onChange }) {
   );
 }
 
-function BuildPicker({ side, weapons, build, scope, onChange, combination }) {
+function BuildPicker({ side, weapons, build, scope, onChange, summary }) {
   return (
     <section className="panel compare-picker" aria-label={`Build ${side}`}>
       <div className="compare-picker__selection">
@@ -75,7 +75,10 @@ function BuildPicker({ side, weapons, build, scope, onChange, combination }) {
         </select>
       </div>
       {build && <BuildOptions key={build.weapon_id} build={build} scope={scope} onChange={onChange} />}
-      {combination && <CombinationBanner combination={combination} compact />}
+      {summary && (
+        <CombinationBanner combination={summary.combination} estimated={Boolean(summary.community_estimate)} compact />
+      )}
+      {summary && <EstimateNotice estimate={summary.community_estimate} compact />}
     </section>
   );
 }
@@ -88,7 +91,7 @@ function RatingCell({ side, row, rating, combination }) {
       <span className="compare-value__build field-label">Build {side}</span>
       {rating ? (
         <div className="compare-value__line">
-          <EvaluatedValue rating={rating} combination={combination} />
+          <EvaluatedValue rating={rating} combination={combination} showChange={false} />
           {cell.difference && (
             <span className="compare-value__difference">
               <span className="visually-hidden">Difference from Build {other}: </span>({cell.difference})
@@ -109,6 +112,8 @@ function ComparisonRatings({ comparison }) {
   const { comparison_valid, stats } = comparison;
   const highlightsBetter = stats.some((row) => row.winner === 'A' || row.winner === 'B');
   const highlightsHigher = stats.some((row) => row.higher_build);
+  const estimated = stats.some((row) => [row.rating_a, row.rating_b]
+    .some((rating) => rating?.value_source === 'community_estimate'));
   const reasons = new Map();
   for (const row of stats) {
     if (row.difference !== null || !row.reason || !comparison_valid) continue;
@@ -118,10 +123,11 @@ function ComparisonRatings({ comparison }) {
 
   return (
     <section className="panel comparison-ratings" aria-label="Rating comparison">
-      {(highlightsBetter || highlightsHigher) && (
+      {(highlightsBetter || highlightsHigher || estimated) && (
         <p className="comparison-ratings__key">
           {highlightsBetter && 'Green highlights the better verified rating. '}
-          {highlightsHigher && 'Green highlights the higher community rating.'}
+          {estimated && 'Customised ratings are community estimates and may differ from in-game results. '}
+          {highlightsHigher && (estimated ? 'Green highlights the higher community value.' : 'Green highlights the higher community rating.')}
         </p>
       )}
       {[...reasons].map(([reason, rows]) => {
@@ -212,8 +218,9 @@ export default function BuildComparison({ initialCategoryId, categories, version
     return evaluateBuild({ ...scope, weaponId: build.weapon_id, attachmentIds: build.attachment_ids }, signal);
   }, [a, b, versionId, platformId], Boolean(a || b));
   const comparison = a && b ? result.data : null;
-  const combinationA = a && (comparison?.build_a.combination ?? result.data?.combination);
-  const combinationB = b && (comparison?.build_b.combination ?? result.data?.combination);
+  // A single build is evaluated on its own until both builds are chosen.
+  const summaryA = a && (comparison?.build_a ?? result.data);
+  const summaryB = b && (comparison?.build_b ?? result.data);
 
   return (
     <article className="weapon-detail comparison">
@@ -235,8 +242,8 @@ export default function BuildComparison({ initialCategoryId, categories, version
       {weapons.status === 'error' && <RequestError error={weapons.error} onRetry={weapons.retry} />}
       {weapons.status === 'success' && (matchingWeapons.length ? (
         <div className="compare-pair">
-          <BuildPicker side="A" weapons={matchingWeapons} build={a} scope={scope} onChange={setA} combination={combinationA} />
-          <BuildPicker side="B" weapons={matchingWeapons} build={b} scope={scope} onChange={setB} combination={combinationB} />
+          <BuildPicker side="A" weapons={matchingWeapons} build={a} scope={scope} onChange={setA} summary={summaryA} />
+          <BuildPicker side="B" weapons={matchingWeapons} build={b} scope={scope} onChange={setB} summary={summaryB} />
         </div>
       ) : <StatusMessage title={categoryId ? 'No weapons match this category' : 'No weapons available for this selection'} />)}
       {result.status === 'loading' && <StatusMessage title={a && b ? 'Comparing builds…' : 'Checking build…'} />}

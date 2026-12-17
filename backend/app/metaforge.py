@@ -16,6 +16,7 @@ there is no approved workflow for replacing a stored claim.
 
 import argparse
 import json
+import re
 import sqlite3
 import sys
 from collections import Counter, defaultdict
@@ -337,7 +338,8 @@ class ModificationMetadata:
     # Modification slug -> provider category.
     categories: dict[str, str]
     # (modification slug, weapon slug) -> the provider's effect text for that
-    # weapon, exactly as supplied. Free text: never parsed into numbers.
+    # weapon, exactly as supplied. Never stored; numerical parts are read only
+    # for labelled community estimates (see parse_note_changes).
     notes: dict[tuple[str, str], str]
 
 
@@ -404,6 +406,43 @@ def read_weapon_notes(row: dict) -> dict[str, str]:
         [weapon_slug] = slugs_by_name[name]
         notes[weapon_slug] = text
     return notes
+
+
+# Labels MetaForge uses for numerical changes in effect notes, mapped to its
+# rating fields. Any other label makes the whole note unusable for estimates.
+NOTE_CHANGE_LABELS = {
+    "Damage": "damage",
+    "Accuracy": "accuracy",
+    "Handling": "handling",
+    "Range": "range",
+    "Mag Size": "magazine",
+}
+NOTE_CHANGE = re.compile(r"([+-][0-9]+(?:\.[0-9]+)?) (.+)")
+
+
+def parse_note_changes(text: str) -> dict[str, str] | None:
+    """Return rating field -> signed change, for example {"handling": "+0.4"}.
+
+    The note's original text is never altered. Plain-language parts such as
+    "Toggle view while aiming." carry no numbers and are skipped. Returns None
+    when the note has no numerical change at all, or when a part looks
+    numerical but cannot be read safely: an unknown label, a malformed number
+    or the same field twice. None means the effect is unknown, never zero.
+    """
+    changes = {}
+    for part in text.split(", "):
+        match = NOTE_CHANGE.fullmatch(part.strip())
+        if match is None:
+            # A digit anywhere else could be a numerical effect in another form.
+            if re.search(r"[0-9]", part):
+                return None
+            continue
+        number, label = match.groups()
+        field = NOTE_CHANGE_LABELS.get(label)
+        if field is None or field in changes:
+            return None
+        changes[field] = number
+    return changes or None
 
 
 def format_provider_number(value: int | Decimal) -> str:

@@ -43,13 +43,17 @@ function describeValueSource(rating) {
   return null;
 }
 
-export function CombinationBanner({ combination, compact = false }) {
+export function CombinationBanner({ combination, estimated = false, compact = false }) {
   const display = COMBINATION_DISPLAY[combination.status];
+  // When the backend has attempted a community estimate, the "ratings unavailable"
+  // wording no longer applies; the estimate notice explains the result instead.
+  const label = estimated ? combination.label : (display.label ?? combination.label);
+  const explanation = estimated ? null : display.explanation;
   return (
     <div className={`combination combination--${display.tone}${compact ? ' combination--compact' : ''}`}
       role={display.tone === 'error' ? 'alert' : 'status'}>
-      <p className="combination__label">{display.label ?? combination.label}</p>
-      {!compact && display.explanation && <p className="combination__explanation">{display.explanation}</p>}
+      <p className="combination__label">{label}</p>
+      {!compact && explanation && <p className="combination__explanation">{explanation}</p>}
       {combination.reason && combination.status !== 'single_attachment_community' && (
         <p className="combination__reason">{combination.reason}</p>
       )}
@@ -69,21 +73,51 @@ function DisplayedChange({ change }) {
   );
 }
 
-export function EvaluatedValue({ rating, combination }) {
+export function EvaluatedValue({ rating, combination, showChange = true }) {
   const valueSource = describeValueSource(rating);
   const reasonInBanner = ['single_attachment_community', 'combination_not_verified', 'combination_not_possible']
     .includes(combination.status);
+  // An unchanged estimate ("0") shows just the rating, without a "(0)".
+  const change = showChange && rating.change_from_base !== '0' ? rating.change_from_base : null;
   return (
     <>
       {rating.available ? <RatingValue value={rating.value} showScale={false} /> : <UnavailableNotice reason={!reasonInBanner && rating.reason} />}
+      {change && (
+        <span className={`build-change${change.startsWith('+') ? ' build-change--higher' : ''}`}>
+          <span className="visually-hidden">Change from base: </span>({change})
+        </span>
+      )}
       {valueSource && <span className="build-ratings__source">{valueSource}</span>}
       {rating.displayed_change && <DisplayedChange change={rating.displayed_change} />}
     </>
   );
 }
 
+function CommunityChanges({ rating }) {
+  return (
+    <div className="estimate-details">
+      <p className="small-print">
+        Community estimate: MetaForge base rating plus the selected modifications' changes, added together.
+        Modifications whose notes do not mention this stat are treated as leaving it unchanged.
+      </p>
+      {rating.community_changes.length > 0 && (
+        <ul className="estimate-details__list">
+          {rating.community_changes.map((item) => (
+            <li key={item.attachment_id} className="small-print">
+              {item.attachment_name}: <strong>{item.change}</strong>{' '}
+              <span className="muted">(MetaForge note: “{item.note.text}”)</span>{' '}
+              <a href={item.note.source_url} target="_blank" rel="noopener noreferrer">Source</a>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 export function RatingDetails({ rating, includeBase = Boolean(rating.effect_kind) }) {
   const change = rating.displayed_change;
+  const estimated = rating.value_source === 'community_estimate';
   return (
     <>
       <VerificationBadge verification={rating.verification} />
@@ -91,16 +125,22 @@ export function RatingDetails({ rating, includeBase = Boolean(rating.effect_kind
         <p className="small-print">{rating.value.scale_verified ? `Rating scale: ${rating.value.scale_description}` : 'Scale not verified'}</p>
       )}
       {rating.reason && <p className="small-print">{rating.reason}</p>}
+      {rating.community_scale && <CommunityChanges rating={rating} />}
       {change && !change.scale_verified && <p className="small-print">Change scale not verified</p>}
       {change && !change.method_verified && <p className="small-print">Calculation method not established</p>}
       {change?.scale_verified && <p className="small-print">Change scale: {change.scale_description}</p>}
       {change?.method_verified && <p className="small-print">Method: add the verified change to the base rating.</p>}
       {change && <EvidenceSources sources={change.method_evidence} label="Calculation method sources" />}
-      <EvidenceSources sources={rating.evidence} label={rating.effect_kind ? 'Effect sources' : 'Rating sources'} />
-      {includeBase && rating.base_rating.value?.scale_verified && (
+      {estimated ? (
+        // An estimate's evidence is the base rating's evidence, so it is listed once.
+        <EvidenceSources sources={rating.evidence} label="Base sources" />
+      ) : (
+        <EvidenceSources sources={rating.evidence} label={rating.effect_kind ? 'Effect sources' : 'Rating sources'} />
+      )}
+      {includeBase && !estimated && rating.base_rating.value?.scale_verified && (
         <p className="small-print">Base scale: {rating.base_rating.value.scale_description}</p>
       )}
-      {includeBase && <EvidenceSources sources={rating.base_rating.evidence} label="Base sources" />}
+      {includeBase && !estimated && <EvidenceSources sources={rating.base_rating.evidence} label="Base sources" />}
     </>
   );
 }
@@ -139,6 +179,17 @@ function EvaluatedRatings({ ratings, hasAttachments, combination }) {
   );
 }
 
+export function EstimateNotice({ estimate, compact = false }) {
+  if (!estimate) return null;
+  if (!estimate.complete) {
+    return <p className="estimate-notice estimate-notice--incomplete">{estimate.reason}</p>;
+  }
+  if (compact) return null;
+  return (
+    <p className="estimate-notice">Customised ratings are community estimates and may differ from in-game results.</p>
+  );
+}
+
 function BuildResult({ evaluation }) {
   if (evaluation.status === 'loading') {
     return <StatusMessage title="Evaluating build…" />;
@@ -150,7 +201,8 @@ function BuildResult({ evaluation }) {
   const build = evaluation.data;
   return (
     <>
-      <CombinationBanner combination={build.combination} />
+      <CombinationBanner combination={build.combination} estimated={Boolean(build.community_estimate)} />
+      <EstimateNotice estimate={build.community_estimate} />
       <EvaluatedRatings ratings={build.ratings} hasAttachments={build.selected_attachments.length > 0} combination={build.combination} />
     </>
   );

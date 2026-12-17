@@ -860,6 +860,35 @@ h3 {
   color: var(--colour-text-muted);
 }
 
+.build-change {
+  margin-left: var(--space-1);
+  font-size: 0.95rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--colour-text-muted);
+}
+
+.build-change--higher {
+  color: var(--colour-confirmed);
+}
+
+.estimate-notice {
+  margin: var(--space-2) 0;
+  font-size: 0.85rem;
+  color: var(--colour-text-muted);
+}
+
+.estimate-notice--incomplete {
+  padding-left: var(--space-2);
+  border-left: 3px solid var(--colour-warning);
+  color: var(--colour-text);
+}
+
+.estimate-details__list {
+  margin: var(--space-1) 0;
+  padding-left: var(--space-3);
+}
+
 .build-ratings__column .rating__value {
   color: var(--colour-text);
   font-size: clamp(1.6rem, 2.7vw, 2.3rem);
