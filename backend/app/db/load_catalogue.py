@@ -26,7 +26,7 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
-from app.db.connection import DEFAULT_DATABASE_PATH, open_connection
+from app.db.connection import DEFAULT_DATABASE_PATH, get_database_path, open_connection
 from app.db.initialise import SCHEMA_PATH, find_database_problems
 from app.schemas.catalogue_file import CatalogueFile, MainImageChange
 from app.services.evidence import find_current_review_status
@@ -442,8 +442,8 @@ def main(arguments: list[str] | None = None) -> int:
     parser.add_argument(
         "--database",
         type=Path,
-        default=DEFAULT_DATABASE_PATH,
-        help=f"the database to load into (default: {DEFAULT_DATABASE_PATH})",
+        default=get_database_path(),
+        help="the database to load into (default: CATALOGUE_DATABASE_PATH or backend/catalogue.db)",
     )
     options = parser.parse_args(arguments)
 

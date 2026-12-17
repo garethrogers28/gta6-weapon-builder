@@ -15,7 +15,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
-from app.db.connection import BACKEND_DIRECTORY, DEFAULT_DATABASE_PATH, open_connection
+from app.db.connection import BACKEND_DIRECTORY, get_database_path, open_connection
 from app.metaforge import ModificationMetadata, SnapshotError, read_modification_metadata
 from app.schemas.catalogue_api import (
     CategoryResponse,
@@ -30,11 +30,6 @@ from app.services.evidence import ScopeRequest
 router = APIRouter(prefix="/catalogue", tags=["catalogue"])
 logger = logging.getLogger(__name__)
 DEFAULT_METAFORGE_SNAPSHOT_PATH = BACKEND_DIRECTORY / "provider-cache" / "metaforge-gta6.json"
-
-
-def get_database_path() -> Path:
-    """Return the catalogue database path. Tests replace this to use a temporary database."""
-    return DEFAULT_DATABASE_PATH
 
 
 DatabasePath = Annotated[Path, Depends(get_database_path)]

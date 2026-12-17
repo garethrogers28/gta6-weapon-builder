@@ -3,7 +3,7 @@
 // The backend decides what is verified. These functions only send requests
 // and report failures; they never change or fill in the data they receive.
 
-const DEFAULT_API_BASE_URL = 'http://127.0.0.1:8000';
+const DEFAULT_API_BASE_URL = import.meta.env.DEV ? 'http://127.0.0.1:8000' : '';
 
 // Vite replaces import.meta.env.VITE_API_BASE_URL with the value from a .env
 // file when the app is built. Trailing slashes are removed so paths join cleanly.
@@ -46,7 +46,7 @@ async function requestJson(url, options) {
     if (error.name === 'AbortError') {
       throw error;
     }
-    throw new ApiError(`Cannot reach the backend at ${API_BASE_URL}. Check that it is running.`, {
+    throw new ApiError(`Cannot reach the backend at ${API_BASE_URL || window.location.origin}. Check that it is running.`, {
       backendUnavailable: true,
     });
   }
@@ -58,7 +58,7 @@ async function requestJson(url, options) {
 }
 
 function getJson(path, parameters, signal) {
-  const url = new URL(API_BASE_URL + path);
+  const url = new URL(API_BASE_URL + path, window.location.origin);
   for (const [name, value] of Object.entries(parameters)) {
     // Empty filters are left out rather than sent as empty values, which the
     // backend would reject.

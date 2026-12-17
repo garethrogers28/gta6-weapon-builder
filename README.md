@@ -73,11 +73,13 @@ There is no overall winner. Customised community estimates are compared in
 the same way, and the key above the table notes that they may differ from
 in-game results.
 
-By default the frontend calls the backend at `http://127.0.0.1:8000`. To use a
+In Vite development mode the frontend calls the backend at
+`http://127.0.0.1:8000` by default. To use a
 different address, copy `frontend\.env.example` to `frontend\.env.local` and
 change `VITE_API_BASE_URL`, then restart Vite. `.env.local` is not committed.
+The production build instead defaults to the origin that serves the page.
 
-The backend only accepts browser requests from `http://127.0.0.1:5173` and
+For cross-origin requests during development, the backend allows `http://127.0.0.1:5173` and
 `http://localhost:5173` (`LOCAL_FRONTEND_ORIGINS` in
 [main.py](backend/app/main.py)). If you run Vite on another port, add that
 address to the list.
@@ -395,6 +397,82 @@ and never logged. Never put it in React or a `VITE_` variable.
   `metaforge-gta6.json`. Imported claims remain in the database, so a later
   refresh recognises them.
 - *Check again now:* delete `metaforge-refresh.json`, or use `--force`.
+
+## Deploying to Railway
+
+Use one Railway service for both FastAPI and the React build. Configure it
+as follows when deployment is approved:
+
+| Railway setting | Value |
+| --- | --- |
+| Source root | `/` (repository root, not `frontend` or `backend`) |
+| Builder | Dockerfile, auto-detected at the root |
+| Custom build, pre-deploy and start commands | Leave unset. The Dockerfile builds the frontend and starts Uvicorn with one worker and no reload. |
+| Replicas | `1` |
+| Persistent volume mount path | `/data` |
+| Health check path | `/health` |
+
+Set these service variables (the first two also have these defaults in the
+image):
+
+| Variable | Value or purpose |
+| --- | --- |
+| `CATALOGUE_DATABASE_PATH` | `/data/catalogue.db` |
+| `METAFORGE_SNAPSHOT_PATH` | `/data/provider-cache/metaforge-gta6.json` |
+| `PORT` | Leave to Railway. Uvicorn listens on `0.0.0.0` and uses the injected port (fallback `8000` outside Railway). |
+| `METAFORGE_API_KEY` | Optional. If needed, set it only as a Railway service secret. |
+| `METAFORGE_AUTO_REFRESH` | Leave unset for normal deployment. Use `off` only when intentionally disabling startup checks. |
+
+Do not set `VITE_API_BASE_URL` for this deployment. The compiled site and API
+share one origin and need no production CORS exceptions.
+
+1. Connect the repository to the service, attach the volume **before the
+   first deployment**, and apply the settings above. No database or snapshot
+   upload is required for a fresh catalogue.
+2. Deploy, then generate a public domain in the service's networking
+   settings. Check `/health` and open `/` to verify the site loads. Watch the
+   deployment logs for the MetaForge refresh summary.
+3. On startup, the service creates the storage directories and initialises
+   SQLite if the database is missing. It validates an existing database
+   without overwriting it; an invalid database stops startup. The existing
+   background refresh validates the provider download and adds eligible
+   community claims through the same importer as local refreshes.
+4. `/health` confirms that the API is serving; it does not wait for MetaForge
+   or guarantee the catalogue is populated. If the provider is down on the
+   first start, the site serves an empty catalogue. Existing data stays
+   available on later deployments. Automatic checks run on startup and
+   respect the 24-hour interval, including after failed attempts. To retry
+   sooner when the provider is available, open a shell **inside the running
+   service** and run one of these commands. Both use the configured volume
+   paths and respect `Retry-After`.
+
+   ```sh
+   python -m app.refresh_metaforge --force
+   python -m app.refresh_metaforge --dry-run
+   ```
+
+The database, snapshot, refresh state, reports and previous snapshot stay on
+the volume across redeployments. Keep the same volume attached. To bring over
+an existing catalogue with its evidence, back up and restore the database and
+matching snapshot together; never replace the live database while the service
+is running. A deployment with an attached volume can briefly interrupt
+service while Railway transfers the mount.
+
+For local development, the default data paths and the separate Vite and
+Uvicorn commands above still work. For a container smoke test from the
+repository root, use a **new disposable volume**, not a mount of local data:
+
+```powershell
+docker build -t gta6-weapon-builder:local .
+$testVolume = "gta6-verify-$([guid]::NewGuid().ToString('N'))"
+docker volume create $testVolume
+docker run --rm --name gta6-verify -e PORT=8000 -p 127.0.0.1:8000:8000 --mount "type=volume,source=$testVolume,target=/data" gta6-weapon-builder:local
+```
+
+Open [http://127.0.0.1:8000](http://127.0.0.1:8000) and check `/health`.
+Stop the container and repeat `docker run` with the same test volume to
+check persistence. Then remove the disposable volume with
+`docker volume rm $testVolume`.
 
 ## Current limitations
 

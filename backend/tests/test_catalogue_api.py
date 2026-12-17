@@ -34,7 +34,7 @@ from app.services.evidence import (
 )
 
 
-def send_request(path, parameters=None, headers=None, method="GET", json_body=None):
+def send_request(path, parameters=None, headers=None, method="GET", json_body=None, *, application=app):
     """Send a request to the application.
 
     Returns (status code, decoded JSON body, response headers). Header names
@@ -50,7 +50,7 @@ def send_request(path, parameters=None, headers=None, method="GET", json_body=No
         request_headers.append((name.lower().encode(), value.encode()))
     scope = {
         "type": "http",
-        "asgi": {"version": "3.0"},
+        "asgi": {"version": "3.0", "spec_version": "2.4"},
         "http_version": "1.1",
         "method": method,
         "scheme": "http",
@@ -71,7 +71,7 @@ def send_request(path, parameters=None, headers=None, method="GET", json_body=No
         sent_messages.append(message)
 
     async def run_request():
-        await app(scope, receive, send)
+        await application(scope, receive, send)
 
     asyncio.run(run_request())
 

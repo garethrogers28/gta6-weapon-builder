@@ -17,7 +17,7 @@ import sqlite3
 import sys
 from pathlib import Path
 
-from app.db.connection import DEFAULT_DATABASE_PATH, open_connection
+from app.db.connection import DEFAULT_DATABASE_PATH, get_database_path, open_connection
 
 SCHEMA_PATH = Path(__file__).resolve().parent / "schema.sql"
 
@@ -167,17 +167,18 @@ def read_schema_objects(connection: sqlite3.Connection) -> dict[str, str]:
 
 def main() -> int:
     """Run initialisation from the command line and return an exit code."""
+    database_path = get_database_path()
     try:
-        created = initialise_database()
+        created = initialise_database(database_path)
     except (DatabaseInitialisationError, OSError) as error:
         print(f"Database initialisation failed: {error}", file=sys.stderr)
         return 1
 
     if created:
-        print(f"Created a new catalogue database at {DEFAULT_DATABASE_PATH}")
+        print(f"Created a new catalogue database at {database_path}")
     else:
         print(
-            f"A valid catalogue database already exists at {DEFAULT_DATABASE_PATH}. "
+            f"A valid catalogue database already exists at {database_path}. "
             "Nothing was changed."
         )
     return 0

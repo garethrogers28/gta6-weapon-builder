@@ -1,5 +1,6 @@
 """Open connections to the SQLite catalogue database."""
 
+import os
 import sqlite3
 from pathlib import Path
 
@@ -7,6 +8,12 @@ from pathlib import Path
 # so the same database is used wherever the backend is started from.
 BACKEND_DIRECTORY = Path(__file__).resolve().parents[2]
 DEFAULT_DATABASE_PATH = BACKEND_DIRECTORY / "catalogue.db"
+
+
+def get_database_path() -> Path:
+    """Resolve the configured catalogue path, falling back to the local file."""
+    override = os.environ.get("CATALOGUE_DATABASE_PATH")
+    return Path(override) if override else DEFAULT_DATABASE_PATH
 
 
 def open_connection(database_path: Path = DEFAULT_DATABASE_PATH) -> sqlite3.Connection:

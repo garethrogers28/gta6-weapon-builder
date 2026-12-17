@@ -39,7 +39,7 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 from app.api.catalogue import get_snapshot_path
-from app.db.connection import DEFAULT_DATABASE_PATH, open_connection
+from app.db.connection import get_database_path, open_connection
 from app.db.load_catalogue import (
     CatalogueLoadError,
     add_catalogue_records,
@@ -573,8 +573,8 @@ def main(arguments: list[str] | None = None) -> int:
     mode.add_argument("--force", action="store_true", help="check now instead of waiting for the 24-hour interval")
     mode.add_argument("--dry-run", action="store_true",
                       help="download and report changes without replacing the snapshot or changing the catalogue")
-    parser.add_argument("--database", type=Path, default=DEFAULT_DATABASE_PATH,
-                        help="catalogue database (default: backend\\catalogue.db)")
+    parser.add_argument("--database", type=Path, default=get_database_path(),
+                        help="catalogue database (default: CATALOGUE_DATABASE_PATH or backend/catalogue.db)")
     parser.add_argument("--snapshot", type=Path, default=None,
                         help="active snapshot (default: METAFORGE_SNAPSHOT_PATH or provider-cache\\metaforge-gta6.json)")
     options = parser.parse_args(arguments)
