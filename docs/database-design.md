@@ -273,12 +273,12 @@ A reviewer then re-checks the sources:
 
 ## Community-sourced information
 
-The project owner approved this policy in Milestone 11. Information has one of three display states:
+Information has three evidence states. The shared footer credits MetaForge; individual sources and verification details are expandable rather than repeated beside each value.
 
 | State | Shown as | When |
 |---|---|---|
-| Verified in-game | The value, with a "Verified in-game" badge | Its evidence is currently verified for the request, following the rules above. |
-| Community sourced — MetaForge | The value, with a "Community sourced — MetaForge" badge and its MetaForge source | No verified claim applies, and an approved MetaForge claim does. |
+| Verified in-game | The value with verified sources in details | Its evidence is currently verified for the request, following the rules above. |
+| Community sourced — MetaForge | The reported value with MetaForge attribution and expandable sources | No verified claim applies, and an approved MetaForge claim does. |
 | Data unavailable | **Data unavailable**, with the reason | Neither of the above. |
 
 **Which claims count as community sourced:** `community_source` evidence whose `source_url` starts with `https://metaforge.app/`, and whose current review is either missing or `inconclusive`. Other community sources still need a `verified` review. Community claims are never marked as verified; a `verified` review must come from a person checking the game or an official source.
@@ -291,11 +291,11 @@ The project owner approved this policy in Milestone 11. Information has one of t
 - Version and platform filtering is unchanged. MetaForge does not state versions or platforms, so imported claims have `unknown` scope and are hidden when a version or platform is requested.
 - A fact that depends on several others, such as a weapon's listing, which needs both appearance and base-weapon evidence, is only as strong as the weakest of them.
 
-**What community information can do:** list a weapon, and show its name, category, base ratings, stat labels and attachments. An attachment that only MetaForge reports as compatible on its own can be selected and is labelled "Community-reported compatible".
+**What community information can do:** list a weapon, and show its name, category, base ratings, stat labels and attachments. An attachment that only MetaForge reports as compatible on its own can be selected. Its compatibility source is expandable.
 
 **What it cannot do:**
 
-- Community ratings are displayed as text only. They carry no number or scale and are labelled "Scale not verified".
+- Community ratings are displayed as text only. They carry no number or scale for calculations. Scale status is in rating details.
 - They are never used in calculations, as an unchanged rating, or in numerical comparisons and winners.
 - Selecting a community-reported attachment shows every rating as **Data unavailable**, because no effect is applied.
 - A combination of two or more attachments that only MetaForge reports remains "Combination not verified".
@@ -342,7 +342,7 @@ A final rating is calculated from a `numeric_change` only when all of these are 
 
 | Situation | Shown | Used in calculations or comparisons |
 |---|---|---|
-| Change shown, scale not verified | "Change shown in game: [exact text]", with its source, labelled "Scale not verified" | No |
+| Change shown, scale not verified | The displayed change, with its source and scale status in details | No |
 | Scale verified, method not established | The same, labelled "Calculation method not established" | No |
 | Scale and method verified, and the base rating is a verified number on the same scale | The final rating, labelled as calculated | Yes |
 
@@ -381,7 +381,7 @@ When the final rating cannot be calculated, it shows **Data unavailable** with t
 
 | Action | Allowed when |
 |---|---|
-| **Display** | The value's evidence is currently verified for the requested version and platform, or it is approved community information shown with its label. The value appears exactly as the game shows it, or as "Shown as a bar in game". If the scale is not verified, it is labelled "Scale not verified". Otherwise, **Data unavailable** is shown with the reason. |
+| **Display** | Show verified values as recorded, including "Shown as a bar in game" where appropriate. Approved community values have MetaForge attribution and expandable sources. Keep scale status in rating details and disagreements visible. Otherwise show **Data unavailable** with the reason. |
 | **Numerical difference** | Both values have a `numeric_value` and use the **same** scale record, and that scale is currently verified for the requested version and platform. A displayed change also needs a verified calculation method. The difference is labelled as calculated and never stored. |
 | **Comparison winner** | A numerical difference is allowed, and the scale's better direction is verified. Equal values are shown as "No difference". |
 

@@ -7,9 +7,3 @@ export const COMPATIBILITY_LABELS = {
   incompatible: 'Not compatible',
   conflicting_evidence: 'Conflicting evidence',
 };
-
-// Tag styles, so community-reported compatibility looks different from confirmed.
-export const COMPATIBILITY_TONES = {
-  confirmed: 'confirmed',
-  community: 'community',
-};

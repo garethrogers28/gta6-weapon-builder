@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { evaluateBuild, getWeapon } from '../../api/catalogueClient.js';
 import { useApiData } from '../../api/useApiData.js';
-import { COMPATIBILITY_LABELS, COMPATIBILITY_TONES } from '../catalogue/compatibilityLabels.js';
+import { COMPATIBILITY_LABELS } from '../catalogue/compatibilityLabels.js';
 import EvidenceSources from '../catalogue/EvidenceSources.jsx';
 import RatingValue from '../catalogue/RatingValue.jsx';
 import RequestError from '../catalogue/RequestError.jsx';
@@ -12,22 +12,20 @@ import VerificationBadge from '../catalogue/VerificationBadge.jsx';
 // How each combination status from the API is styled, and what it means for
 // the user. The backend decides the status; this only presents it.
 const COMBINATION_DISPLAY = {
-  no_attachments: { tone: 'neutral', explanation: 'Showing the base stats. Select attachments to see their effect.' },
-  single_attachment: { tone: 'confirmed', explanation: 'This attachment is confirmed compatible with this weapon.' },
+  no_attachments: { tone: 'neutral' },
+  single_attachment: { tone: 'confirmed' },
   single_attachment_community: {
     tone: 'community',
-    explanation:
-      'MetaForge, a community source, reports that this attachment fits. Its effects are not recorded, so the build ratings are unavailable.',
+    label: 'Attachment effects unavailable',
   },
-  combination_verified: { tone: 'confirmed', explanation: 'Evidence confirms this exact combination works in game.' },
+  combination_verified: { tone: 'confirmed' },
   combination_not_verified: {
     tone: 'warning',
-    explanation:
-      'These attachments fit individually, but this exact combination is not verified. You can explore it, but its stats are unavailable, because individual effects are never combined.',
+    explanation: 'Ratings are unavailable for this combination.',
   },
   combination_not_possible: {
     tone: 'error',
-    explanation: 'Not a valid build. Evidence shows these attachments cannot be fitted together. Remove one to continue.',
+    explanation: 'Remove an attachment to continue.',
   },
 };
 
@@ -63,11 +61,13 @@ export function AttachmentPicker({ attachments, selectedIds, onToggle, onReset }
               />
               <span className="attachments__name">{attachment.name}</span>
             </label>
-            <span className={`tag tag--${COMPATIBILITY_TONES[attachment.compatibility] || 'muted'}`}>
-              {COMPATIBILITY_LABELS[attachment.compatibility] || attachment.compatibility}
-            </span>
-            {attachment.reason && <span className="attachments__reason">{attachment.reason}</span>}
-            <EvidenceSources sources={attachment.compatibility_evidence} label="Compatibility sources" />
+            {!attachment.selectable && (
+              <span className="attachments__reason">
+                {COMPATIBILITY_LABELS[attachment.compatibility] || attachment.compatibility}
+                {attachment.reason && `: ${attachment.reason}`}
+              </span>
+            )}
+            <EvidenceSources sources={attachment.compatibility_evidence} label="Sources" />
           </li>
         ))}
       </ul>
@@ -88,9 +88,11 @@ export function CombinationBanner({ combination, compact = false }) {
   return (
     <div className={`combination combination--${display.tone}${compact ? ' combination--compact' : ''}`}
       role={display.tone === 'error' ? 'alert' : 'status'}>
-      <p className="combination__label">{combination.label}</p>
-      {!compact && <p className="combination__explanation">{display.explanation}</p>}
-      {combination.reason && <p className="combination__reason">Reason: {combination.reason}</p>}
+      <p className="combination__label">{display.label ?? combination.label}</p>
+      {!compact && display.explanation && <p className="combination__explanation">{display.explanation}</p>}
+      {combination.reason && combination.status !== 'single_attachment_community' && (
+        <p className="combination__reason">{combination.reason}</p>
+      )}
       <EvidenceSources sources={combination.evidence} label="Combination sources" />
     </div>
   );
@@ -103,18 +105,17 @@ function DisplayedChange({ change }) {
         Verified displayed change <strong>{change.display_text}</strong>
       </span>
       {!change.details_agree && <span className="tag tag--warning">Sources record different details</span>}
-      {!change.scale_verified && <span className="tag tag--warning">Scale not verified</span>}
-      {!change.method_verified && <span className="tag tag--warning">Calculation method not established</span>}
     </div>
   );
 }
 
-export function EvaluatedValue({ rating }) {
+export function EvaluatedValue({ rating, combination }) {
   const valueSource = describeValueSource(rating);
+  const reasonInBanner = ['single_attachment_community', 'combination_not_verified', 'combination_not_possible']
+    .includes(combination.status);
   return (
     <>
-      {rating.available ? <RatingValue value={rating.value} showScale={false} /> : <UnavailableNotice reason={rating.reason} />}
-      <VerificationBadge verification={rating.verification} />
+      {rating.available ? <RatingValue value={rating.value} showScale={false} /> : <UnavailableNotice reason={!reasonInBanner && rating.reason} />}
       {valueSource && <span className="build-ratings__source">{valueSource}</span>}
       {rating.displayed_change && <DisplayedChange change={rating.displayed_change} />}
     </>
@@ -125,7 +126,13 @@ export function RatingDetails({ rating, includeBase = Boolean(rating.effect_kind
   const change = rating.displayed_change;
   return (
     <>
-      {rating.value?.scale_verified && <p className="small-print">Rating scale: {rating.value.scale_description}</p>}
+      <VerificationBadge verification={rating.verification} />
+      {rating.value?.presentation === 'value' && rating.value.numbers_and_scales_agree && (
+        <p className="small-print">{rating.value.scale_verified ? `Rating scale: ${rating.value.scale_description}` : 'Scale not verified'}</p>
+      )}
+      {rating.reason && <p className="small-print">{rating.reason}</p>}
+      {change && !change.scale_verified && <p className="small-print">Change scale not verified</p>}
+      {change && !change.method_verified && <p className="small-print">Calculation method not established</p>}
       {change?.scale_verified && <p className="small-print">Change scale: {change.scale_description}</p>}
       {change?.method_verified && <p className="small-print">Method: add the verified change to the base rating.</p>}
       {change && <EvidenceSources sources={change.method_evidence} label="Calculation method sources" />}
@@ -138,7 +145,7 @@ export function RatingDetails({ rating, includeBase = Boolean(rating.effect_kind
   );
 }
 
-function EvaluatedRatings({ ratings, hasAttachments }) {
+function EvaluatedRatings({ ratings, hasAttachments, combination }) {
   if (ratings.length === 0) {
     return <p className="muted">No stats are recorded for this weapon.</p>;
   }
@@ -155,16 +162,15 @@ function EvaluatedRatings({ ratings, hasAttachments }) {
             ) : (
               <UnavailableNotice reason={rating.base_rating.reason} />
             )}
-            <VerificationBadge verification={rating.base_rating.verification} />
           </div>
           {hasAttachments && (
             <div className="build-ratings__column">
               <span className="field-label">With attachments</span>
-              <EvaluatedValue rating={rating} />
+              <EvaluatedValue rating={rating} combination={combination} />
             </div>
           )}
           <details className="rating-details">
-            <summary>Evidence and rating details</summary>
+            <summary>Rating details</summary>
             <RatingDetails rating={rating} includeBase={hasAttachments} />
           </details>
         </li>
@@ -185,7 +191,7 @@ function BuildResult({ evaluation }) {
   return (
     <>
       <CombinationBanner combination={build.combination} />
-      <EvaluatedRatings ratings={build.ratings} hasAttachments={build.selected_attachments.length > 0} />
+      <EvaluatedRatings ratings={build.ratings} hasAttachments={build.selected_attachments.length > 0} combination={build.combination} />
     </>
   );
 }
@@ -213,7 +219,7 @@ function BuildWorkspace({ weapon, versionId, platformId, scopeDescription }) {
   return (
     <article className="weapon-detail">
       <header className="weapon-detail__header">
-        <p className="eyebrow">Customising for {scopeDescription}</p>
+        {scopeDescription && <p className="eyebrow">{scopeDescription}</p>}
         <h2 className="weapon-detail__name">
           {name.available ? name.value : <UnavailableNotice field="Name" reason={name.reason} />}
         </h2>
@@ -222,9 +228,6 @@ function BuildWorkspace({ weapon, versionId, platformId, scopeDescription }) {
       <div className="builder__layout">
         <section className="panel" aria-labelledby="builder-attachments-heading">
           <h3 id="builder-attachments-heading">Attachments</h3>
-          <p className="muted">
-            Confirmed and community-reported attachments can be selected. Effects are applied only from verified evidence.
-          </p>
           <AttachmentPicker
             attachments={weapon.attachments}
             selectedIds={selectedIds}
@@ -235,7 +238,6 @@ function BuildWorkspace({ weapon, versionId, platformId, scopeDescription }) {
 
         <section className="panel" aria-labelledby="builder-stats-heading">
           <h3 id="builder-stats-heading">Build ratings</h3>
-          <p className="muted">Recorded values and verified calculations. Nothing is estimated or combined.</p>
           <BuildResult evaluation={evaluation} />
         </section>
       </div>

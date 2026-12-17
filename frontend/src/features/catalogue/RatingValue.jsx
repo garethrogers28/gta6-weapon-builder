@@ -17,8 +17,6 @@ export default function RatingValue({ value, showScale = true }) {
     scaleNote = <span className="tag tag--warning">Sources record different numbers or scales</span>;
   } else if (value.scale_verified) {
     scaleNote = showScale && <span className="rating__scale">Scale: {value.scale_description}</span>;
-  } else {
-    scaleNote = <span className="tag tag--warning">Scale not verified</span>;
   }
 
   return (

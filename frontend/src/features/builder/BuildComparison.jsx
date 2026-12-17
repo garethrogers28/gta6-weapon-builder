@@ -82,12 +82,12 @@ function BuildPicker({ side, weapons, build, scope, onChange, combination }) {
   );
 }
 
-function RatingCell({ side, rating, winner }) {
+function RatingCell({ side, rating, winner, combination }) {
   const won = winner === side;
   return (
     <div className={`build-ratings__column compare-value compare-value--${side.toLowerCase()}${won ? ' compare-value--winner' : ''}`}>
       <span className="compare-value__build field-label">Build {side}</span>
-      {rating ? <EvaluatedValue rating={rating} /> : <UnavailableNotice reason="Stat not recorded" />}
+      {rating ? <EvaluatedValue rating={rating} combination={combination} /> : <UnavailableNotice reason="Stat not recorded" />}
       {won && <strong className="compare-value__winner">Better rating</strong>}
     </div>
   );
@@ -95,11 +95,30 @@ function RatingCell({ side, rating, winner }) {
 
 function ComparisonRatings({ comparison }) {
   const { comparison_valid, stats } = comparison;
+  const hasDifferences = stats.some((row) => row.difference !== null);
+  const reasons = new Map();
+  for (const row of stats) {
+    if (row.difference !== null || !row.reason || !comparison_valid) continue;
+    if (!reasons.has(row.reason)) reasons.set(row.reason, []);
+    reasons.get(row.reason).push(row);
+  }
+
   return (
     <section className="panel comparison-ratings" aria-label="Rating comparison">
-      {comparison_valid && stats.length > 0 && (
+      {hasDifferences && (
         <p className="comparison-ratings__key">Numerical differences are calculated as A minus B.</p>
       )}
+      {[...reasons].map(([reason, rows]) => {
+        if (rows.length < 2) return null;
+        const communityOnly = rows.every((row) =>
+          row.rating_a?.verification === 'community' && row.rating_b?.verification === 'community');
+        return (
+          <p key={reason} className="comparison-ratings__key">
+            {!communityOnly && rows.length < stats.length && `${rows.map((row) => row.stat_name).join(', ')}: `}
+            {communityOnly ? 'Community ratings are shown side by side without numerical differences.' : reason}
+          </p>
+        );
+      })}
       {!comparison_valid && <StatusMessage tone="error" title="Cannot compare incompatible builds">
         <p>Change the highlighted combination to continue.</p>
       </StatusMessage>}
@@ -113,7 +132,10 @@ function ComparisonRatings({ comparison }) {
         <section key={row.stat_id} className="compare-stat" aria-labelledby={`compare-stat-${row.stat_id}`}>
           <div className="compare-stat__metric">
             <h3 id={`compare-stat-${row.stat_id}`}>{row.stat_name}</h3>
-            {row.difference === null ? <UnavailableNotice field="Difference" reason={row.reason} /> : (
+            {row.difference === null ? (
+              comparison_valid && reasons.get(row.reason)?.length === 1 &&
+              row.rating_a?.available && row.rating_b?.available && <UnavailableNotice field="Difference" reason={row.reason} />
+            ) : (
               <>
                 <strong className="compare-difference">
                   {row.winner === 'No difference' ? 'No difference' : `A − B: ${row.difference}`}
@@ -125,10 +147,13 @@ function ComparisonRatings({ comparison }) {
               </>
             )}
           </div>
-          <RatingCell side="A" rating={row.rating_a} winner={row.winner} />
-          <RatingCell side="B" rating={row.rating_b} winner={row.winner} />
+          <RatingCell side="A" rating={row.rating_a} winner={row.winner}
+            combination={comparison.build_a.combination} />
+          <RatingCell side="B" rating={row.rating_b} winner={row.winner}
+            combination={comparison.build_b.combination} />
           <details className="rating-details compare-stat__details">
-            <summary>Evidence and rating details</summary>
+            <summary>Rating details</summary>
+            {row.difference === null && row.reason && <p className="small-print">{row.reason}</p>}
             <div className="compare-pair">
               {[[row.rating_a, 'A'], [row.rating_b, 'B']].map(([rating, side]) => (
                 <div key={side}>
@@ -163,7 +188,7 @@ export default function BuildComparison({ versionId, platformId, scopeDescriptio
   return (
     <article className="weapon-detail comparison">
       <header className="page-intro">
-        <p className="eyebrow">{scopeDescription}</p>
+        {scopeDescription && <p className="eyebrow">{scopeDescription}</p>}
         <h2>Compare builds</h2>
         <p>Pick two weapons, or compare different setups on the same weapon.</p>
       </header>

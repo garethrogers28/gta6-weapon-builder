@@ -36,10 +36,10 @@ the page shows "Backend unavailable" with a **Try again** button.
 Use **Catalogue** in the header to browse, search by name or filter by
 category, game version and platform. Open a card for its details, then choose
 **Customise this weapon**. Confirmed and community-reported attachments can be
-selected, but only verified effects change a rating. Badges mark values as
-**Verified in-game** or **Community sourced — MetaForge**; anything else shows
-**Data unavailable**. Game-displayed values and verified calculations are labelled
-separately. Open **Evidence and rating details** to inspect the sources.
+selected, but only verified effects change a rating. Open **Sources** or
+**Rating details** to inspect provenance and verification. Missing values show
+**Data unavailable**. Version and platform filters appear only when options
+exist. Calculated ratings remain distinct from recorded values.
 
 For a side-by-side comparison, choose the game version and platform on the
 catalogue page, then select **Compare builds** in the header. Both selectors list all weapons
@@ -153,8 +153,8 @@ saving either build. See
 
 MetaForge is our community data provider. Its [API usage rules](https://metaforge.app/api-access)
 require a visible link to its site. The shared footer provides the credit
-“Game data provided by [MetaForge](https://metaforge.app)”. The app is a fan-made
-tool, not affiliated with or endorsed by MetaForge or Rockstar Games.
+“Weapon data is provided by [MetaForge](https://metaforge.app) and may differ
+from the latest in-game values. This is an unofficial GTA VI companion application.”
 
 The integration reads a local copy of the
 [GTA 6 database response](https://metaforge.app/api/gta-6/database). Keep the
@@ -208,7 +208,7 @@ verified. Provider categories and stat labels are MetaForge's
 classifications. Verified evidence for the same fact always takes
 precedence, a `rejected` review hides a MetaForge claim, and disagreeing
 unverified sources show **Data unavailable**. Community ratings are
-displayed as text, labelled "Scale not verified", and are never used in
+displayed as text, with scale information in rating details, and are never used in
 calculations or numerical comparisons. A community-reported attachment can
 be selected, but every rating then shows **Data unavailable**, because no
 attachment effects are imported. Provider effect texts, prices and

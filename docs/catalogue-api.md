@@ -69,7 +69,9 @@ category, image or ratings are unavailable.
 
 ## Verification states
 
-Every field that can hold a value has a `verification` field:
+Weapons, names, categories and base ratings expose `verification`. The
+frontend credits MetaForge in the footer and keeps source and verification
+details expandable rather than repeating badges beside individual values.
 
 | `verification` | Shown as |
 |---|---|
@@ -267,8 +269,8 @@ Stats whose names are neither are left out, because they cannot be named.
 Bars are never turned into numbers. `numeric_value` is given only when the
 game shows a number. A number can be displayed whenever its rating is
 verified. It can be compared or used in a calculation only when
-`scale_verified` is `true`, and the frontend should label it "Scale not
-verified" otherwise, unless the sources disagree as described below.
+`scale_verified` is `true`. Scale status belongs in rating details, but
+disagreements remain visible beside the value.
 
 Verified sources agree on a rating when they record the same presentation and
 displayed text. A difference in scale, or a missing scale, does not hide an

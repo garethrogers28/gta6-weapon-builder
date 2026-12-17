@@ -2,14 +2,14 @@
 // come from the API: verified versions and platforms, and categories that are
 // verified or community sourced.
 
-function FilterSelect({ id, label, anyLabel, value, onChange, options, getOptionLabel }) {
+function FilterSelect({ id, label, anyLabel, value, onChange, options, getOptionLabel, hideWhenEmpty }) {
   let note = null;
   if (options.status === 'loading') {
     note = 'Loading…';
   } else if (options.status === 'error') {
     note = 'Could not be loaded';
-  } else if (options.data.length === 0) {
-    note = 'None recorded yet';
+  } else if (hideWhenEmpty && options.data.length === 0) {
+    return null;
   }
   const items = options.status === 'success' ? options.data : [];
 
@@ -69,6 +69,7 @@ export default function CatalogueFilters({
       />
       <FilterSelect
         id="version-filter"
+        hideWhenEmpty
         label="Game version"
         anyLabel="Any version"
         value={versionId}
@@ -78,6 +79,7 @@ export default function CatalogueFilters({
       />
       <FilterSelect
         id="platform-filter"
+        hideWhenEmpty
         label="Platform"
         anyLabel="Any platform"
         value={platformId}
