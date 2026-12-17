@@ -8,6 +8,8 @@ function AttachmentGroup({ group, selectedIds, onChange }) {
   const { label, sourceUrl, options } = group;
   const selected = options.find((option) => selectedIds.includes(option.attachment_id));
   const hasDefault = Boolean(sourceUrl) || options.some((option) => option.selectable);
+  const hasNotes = options.some((option) => option.provider_note);
+  const missingNotes = Boolean(sourceUrl) && options.some((option) => !option.provider_note);
 
   function choose(id) {
     onChange(replaceCategorySelection(selectedIds, options, id));
@@ -41,6 +43,10 @@ function AttachmentGroup({ group, selectedIds, onChange }) {
                 />
                 <span className="attachments__name">{attachment.name}</span>
               </label>
+              {attachment.provider_note && (
+                // Shown exactly as MetaForge wrote it; it never changes the ratings.
+                <span className="attachments__note">Note: {attachment.provider_note.text}</span>
+              )}
               {attachment.selection_reason && <span className="attachments__reason">{attachment.selection_reason}</span>}
               {!['confirmed', 'community'].includes(attachment.compatibility) && (
                 <span className="attachments__reason">
@@ -53,10 +59,15 @@ function AttachmentGroup({ group, selectedIds, onChange }) {
           ))}
         </ul>
       </fieldset>
+      {missingNotes && (
+        <p className="attachment-category__hint">
+          {hasNotes ? 'Options without a note have' : 'These options have'} no MetaForge effect information.
+        </p>
+      )}
       {sourceUrl && (
         <details className="evidence">
           <summary>Category source</summary>
-          <a href={sourceUrl}>MetaForge</a> (community classification)
+          <a href={sourceUrl}>MetaForge</a> (community classification{hasNotes && ' and effect notes'})
         </details>
       )}
     </details>

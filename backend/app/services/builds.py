@@ -87,12 +87,14 @@ class RecordedEffect:
 def evaluate_build(
     connection: sqlite3.Connection, weapon_id: int, attachment_ids: list[int], request: ScopeRequest,
     modification_categories: Mapping[str, str] | None = None,
+    modification_notes: Mapping[tuple[str, str], str] | None = None,
 ) -> BuildEvaluation | None:
     """Evaluate a build, or return None if the weapon is not confirmed for the request.
 
     Raises SelectionError when a selected attachment cannot be selected.
+    Provider notes are only passed through for display; they never change a rating.
     """
-    weapon = get_weapon_detail(connection, weapon_id, request, modification_categories)
+    weapon = get_weapon_detail(connection, weapon_id, request, modification_categories, modification_notes)
     if weapon is None:
         return None
 

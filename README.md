@@ -143,7 +143,7 @@ should be `{"status":"ok"}`. Interactive API docs are available at
 [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs).
 
 The backend reads `backend\provider-cache\metaforge-gta6.json` for MetaForge
-modification categories. The default is relative to the backend directory, not
+modification categories and effect notes. The default is relative to the backend directory, not
 the terminal's working directory. To use a different local snapshot, set
 `METAFORGE_SNAPSHOT_PATH` before starting Uvicorn, for example:
 
@@ -153,7 +153,7 @@ $env:METAFORGE_SNAPSHOT_PATH = "$env:TEMP\metaforge-gta6.json"
 
 If the snapshot is missing, the backend logs a warning with the path. The
 catalogue still works, but imported attachments whose categories are unknown
-cannot be selected. An unreadable or malformed snapshot reports a service
+cannot be selected and no MetaForge notes are shown. An unreadable or malformed snapshot reports a service
 error on requests that need it. Restart the backend after adding or replacing
 the snapshot.
 If a port is already in use, choose a free port in the relevant start command.
@@ -237,8 +237,13 @@ rounds. Damage here is the rating, not the guide's damage-per-shot column.
 Open **Rating details** for the scale source and each underlying claim.
 No re-import or migration is needed. A community-reported attachment can
 be selected, but every rating then shows **Data unavailable**, because no
-attachment effects are imported. Provider effect texts, prices and
-descriptions are not imported. Image references are neither downloaded nor
+attachment effects are imported. Provider prices and descriptions are not
+imported. Weapon-specific MetaForge effect notes are shown, exactly as
+written, under the matching option in the builder and comparison pickers.
+They are read from the local snapshot, never stored or used in ratings, and
+an option without a note has no MetaForge effect information. In the current
+snapshot only some Girardi ES9 and Hawk & Little Mediator options have notes.
+Image references are neither downloaded nor
 loaded; the app keeps its placeholders unless separate depiction and
 usage-permission evidence allows display.
 

@@ -15,7 +15,8 @@ from app.db.initialise import initialise_database
 from app.db.load_catalogue import CatalogueLoadError, add_catalogue_records, count_records
 from app.main import app
 from app.metaforge import (
-    ID_TABLES, ImportRefused, SnapshotError, dry_run, import_snapshot, main, read_modification_categories, read_snapshot,
+    ID_TABLES, ImportRefused, SnapshotError, dry_run, import_snapshot, main, read_modification_categories,
+    read_modification_metadata, read_snapshot,
 )
 from app.metaforge_images import audit_images
 from app.schemas.catalogue_file import BaseRating, CatalogueFile, Evidence, EvidenceReview, GameVersion, WeaponName
@@ -59,6 +60,46 @@ class MetaForgeTests(unittest.TestCase):
         self.path.write_text(json.dumps({
             "weapons": weapons, "weapon-modifications": list(modifications), **extras,
         }), encoding="utf-8-sig")
+
+    def test_reads_weapon_specific_notes_exactly_and_ignores_other_text(self):
+        first, second, third = fictional_weapon("first"), fictional_weapon("second"), fictional_weapon("third")
+        prices = [
+            {"weapon": first["name"], "included": False, "price": None, "effect": "+10% Accuracy"},
+            {"weapon": second["name"], "included": False, "price": None,
+             "effect": "Forced zoom while aiming, adjustable."},
+            {"weapon": third["name"], "included": False, "price": None, "effect": None},
+        ]
+        shared = fictional_modification(
+            first, "shared", compatible_weapons=[reference(first), reference(second), reference(third)],
+            weapon_prices=prices, effect="Top-level text", description="Generated description",
+        )
+        mixed = fictional_modification(first, "mixed", weapon_prices=[
+            {"weapon": first["name"], "included": False, "price": None, "effect": "+5 Range,  slower handling "},
+        ])
+        included = fictional_modification(first, "included", weapon_prices=[
+            {"weapon": first["name"], "included": True, "price": None, "effect": "Included text"},
+        ])
+        self.write_snapshot([first, second, third], [shared, mixed, included])
+
+        self.assertEqual(read_modification_metadata(self.path).notes, {
+            ("shared", "first"): "+10% Accuracy",
+            ("shared", "second"): "Forced zoom while aiming, adjustable.",
+            ("mixed", "first"): "+5 Range,  slower handling ",
+        })
+
+    def test_ambiguous_note_links_establish_no_note(self):
+        weapon = fictional_weapon()
+        twin = fictional_weapon("twin", name=weapon["name"])
+        modification = fictional_modification(weapon)
+        for rows in (
+            [modification, modification],
+            [{**modification, "compatible_weapons": [reference(weapon), reference(twin)]}],
+            [{**modification, "weapon_prices": modification["weapon_prices"] * 2}],
+            [{**modification, "weapon_prices": [{**modification["weapon_prices"][0], "effect": "   "}]}],
+        ):
+            with self.subTest(rows=rows):
+                self.write_snapshot([weapon, twin], rows)
+                self.assertEqual(read_modification_metadata(self.path).notes, {})
 
     def test_stages_unreviewed_claims_and_preserves_provider_provenance(self):
         weapon = fictional_weapon()
@@ -451,6 +492,38 @@ class MetaForgeImportTests(unittest.TestCase):
         self.assertTrue(all(not rating.available for rating in build.ratings))
         self.assertTrue(all(rating.value_source is None for rating in build.ratings))
 
+    def test_notes_follow_each_weapon_and_never_change_ratings_or_evidence(self):
+        shared = fictional_modification(
+            self.weapon, compatible_weapons=[reference(self.weapon), reference(self.second)],
+            weapon_prices=[
+                {"weapon": self.weapon["name"], "included": False, "price": None, "effect": "+1 Fiction, steadier"},
+                {"weapon": self.second["name"], "included": False, "price": None, "effect": None},
+            ],
+        )
+        self.write_snapshot([self.weapon, self.second], [shared])
+        import_snapshot(self.path, self.database)
+        original_database = self.database.read_bytes()
+        connection = self.connect()
+        request = ScopeRequest()
+        metadata = read_modification_metadata(self.path)
+
+        [with_note] = get_weapon_detail(connection, 1, request, metadata.categories, metadata.notes).attachments
+        [without_note] = get_weapon_detail(connection, 2, request, metadata.categories, metadata.notes).attachments
+        self.assertEqual(with_note.provider_note.model_dump(), {
+            "text": "+1 Fiction, steadier", "modification_slug": "fictional-part",
+            "weapon_slug": "fictional-gadget", "source_url": "https://metaforge.app/api/gta-6/database",
+            "verification": "community",
+        })
+        self.assertIsNone(without_note.provider_note)
+
+        plain = evaluate_build(connection, 1, [with_note.attachment_id], request, metadata.categories)
+        noted = evaluate_build(connection, 1, [with_note.attachment_id], request, metadata.categories, metadata.notes)
+        self.assertEqual(noted.selected_attachments[0].provider_note, with_note.provider_note)
+        self.assertEqual(noted.ratings, plain.ratings)
+        self.assertEqual(noted.combination, plain.combination)
+        self.assertTrue(all(not rating.available for rating in noted.ratings))
+        self.assertEqual(self.database.read_bytes(), original_database)
+
     def test_api_uses_provider_categories_and_checks_each_build_independently(self):
         options = [
             fictional_modification(self.weapon, "fictional-grip-a", name="Fictional shared name"),
@@ -477,6 +550,7 @@ class MetaForgeImportTests(unittest.TestCase):
             self.assertEqual(sight["category"]["name"], "Sight")
             self.assertEqual(sight["category"]["verification"], "community")
             self.assertEqual(sight["category"]["source_url"], "https://metaforge.app/api/gta-6/database")
+            self.assertEqual(first["provider_note"]["text"], "+1 Fiction")
 
             def build(*items):
                 return {"weapon_id": 1, "attachment_ids": [item["attachment_id"] for item in items]}
@@ -530,6 +604,7 @@ class MetaForgeImportTests(unittest.TestCase):
             status, detail, _ = send_request("/catalogue/weapons/1")
             self.assertEqual(status, 200, detail)
             self.assertFalse(detail["attachments"][0]["selectable"])
+            self.assertIsNone(detail["attachments"][0]["provider_note"])
             status, body, _ = send_request("/builds/evaluate", method="POST", json_body={
                 "weapon_id": 1, "attachment_ids": [option.attachment_id],
             })

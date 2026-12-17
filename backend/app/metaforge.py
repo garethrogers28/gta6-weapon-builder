@@ -254,6 +254,15 @@ def claim_notes(reference: str, claim: str) -> str:
     return f"MetaForge {reference}: {claim}"
 
 
+def weapon_slug(notes: str | None) -> str | None:
+    """Return the slug from an imported weapon's appearance claim notes."""
+    prefix, suffix = "MetaForge weapons/", f": {APPEARANCE_CLAIM}"
+    if notes is None or not notes.startswith(prefix) or not notes.endswith(suffix):
+        return None
+    slug = notes.removeprefix(prefix).removesuffix(suffix)
+    return slug if slug and "/" not in slug and ":" not in slug else None
+
+
 def modification_slug(notes: str | None) -> str | None:
     if notes is None or not notes.startswith("MetaForge weapon-modifications/"):
         return None
@@ -321,25 +330,80 @@ def validate_rows(
     return valid
 
 
+@dataclass(frozen=True)
+class ModificationMetadata:
+    """Display-only MetaForge claims read from the local snapshot, never stored in the database."""
+
+    # Modification slug -> provider category.
+    categories: dict[str, str]
+    # (modification slug, weapon slug) -> the provider's effect text for that
+    # weapon, exactly as supplied. Free text: never parsed into numbers.
+    notes: dict[tuple[str, str], str]
+
+
 def read_modification_categories(path: Path) -> dict[str, str]:
-    """Read category claims by slug. Duplicate rows never establish a category."""
-    categories = {}
-    seen = set()
+    return read_modification_metadata(path).categories
+
+
+def read_modification_metadata(path: Path) -> ModificationMetadata:
+    """Read category and per-weapon note claims by slug.
+
+    Duplicate slugs never establish anything. Notes come only from the
+    weapon-specific weapon_prices rows, never from the top-level effect or
+    generated descriptions, and are never copied to another weapon.
+    """
+    rows_by_slug = defaultdict(list)
     for row in read_snapshot(path).modifications:
-        if not isinstance(row, dict):
+        if isinstance(row, dict) and isinstance(row.get("slug"), str) and row["slug"]:
+            rows_by_slug[row["slug"]].append(row)
+
+    categories = {}
+    notes = {}
+    for slug, rows in rows_by_slug.items():
+        if len(rows) > 1:
             continue
-        slug = row.get("slug")
-        if not isinstance(slug, str) or not slug:
-            continue
-        if slug in seen:
-            categories.pop(slug, None)
-            continue
-        seen.add(slug)
+        [row] = rows
+        for weapon_slug, text in read_weapon_notes(row).items():
+            notes[(slug, weapon_slug)] = text
         category = row.get("subcategory")
         if (isinstance(category, str) and category and category == category.strip()
                 and category not in COSMETIC_CATEGORIES and category != "Other"):
             categories[slug] = category
-    return categories
+    return ModificationMetadata(categories=categories, notes=notes)
+
+
+def read_weapon_notes(row: dict) -> dict[str, str]:
+    """Return weapon slug -> effect text for one modification's optional links.
+
+    weapon_prices names its weapon only by display name, so each name is
+    matched to the slug in the same record's compatible_weapons. A name that
+    is repeated in either list is ambiguous, and gets no note.
+    """
+    links = row.get("compatible_weapons")
+    prices = row.get("weapon_prices")
+    if not isinstance(links, list) or not isinstance(prices, list):
+        return {}
+
+    slugs_by_name = defaultdict(set)
+    for link in links:
+        if isinstance(link, dict) and isinstance(link.get("name"), str) and isinstance(link.get("slug"), str):
+            slugs_by_name[link["name"]].add(link["slug"])
+    names = Counter(link.get("name") for link in links if isinstance(link, dict))
+    price_names = Counter(price.get("weapon") for price in prices if isinstance(price, dict))
+
+    notes = {}
+    for price in prices:
+        if not isinstance(price, dict):
+            continue
+        name = price.get("weapon")
+        text = price.get("effect")
+        if price.get("included") is not False or not isinstance(text, str) or not text.strip():
+            continue
+        if names[name] != 1 or price_names[name] != 1 or len(slugs_by_name[name]) != 1:
+            continue
+        [weapon_slug] = slugs_by_name[name]
+        notes[weapon_slug] = text
+    return notes
 
 
 def format_provider_number(value: int | Decimal) -> str:

@@ -138,12 +138,26 @@ class ModificationCategory(BaseModel):
     verification: Literal["community"] = "community"
 
 
+class ProviderNote(BaseModel):
+    """MetaForge's free-text note for one modification on one weapon, exactly as supplied.
+
+    Display only: it is never parsed or used to change a rating.
+    """
+
+    text: str
+    modification_slug: str
+    weapon_slug: str
+    source_url: str
+    verification: Literal["community"] = "community"
+
+
 class AttachmentOption(BaseModel):
     attachment_id: int
     name: str
     name_verification: Verification
     category: ModificationCategory | None = None
     selection_reason: str | None = None
+    provider_note: ProviderNote | None = None
     # "community" means only MetaForge reports that it fits. Such an
     # attachment can be selected, but no effects are applied for it.
     compatibility: Literal["confirmed", "community", "unverified", "unknown", "incompatible", "conflicting_evidence"]

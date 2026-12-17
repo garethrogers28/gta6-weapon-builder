@@ -315,7 +315,14 @@ An imported MetaForge attachment also needs a category from the configured
 snapshot before `selectable` is `true`. `category` is either `null` or an
 object with `name`, `provider_slug`, `source_url`, and
 `verification: "community"`. `selection_reason` explains a category block
-separately from compatibility `reason`. A missing snapshot logs a warning
+separately from compatibility `reason`. `provider_note` is either `null` or
+an object with MetaForge's weapon-specific effect `text` exactly as supplied,
+`modification_slug`, `weapon_slug`, `source_url` and
+`verification: "community"`. It is display-only free text: it is never
+parsed or applied to ratings, and `null` means no note was reported, not
+that the option has no effect. Notes and categories are only attached when
+the request is not narrowed to a game version or platform, because the
+snapshot has neither. A missing snapshot logs a warning
 and leaves imported options without a category unselectable. A snapshot
 that exists but is unreadable or structurally invalid returns `503` for
 weapon details and build requests. Legacy non-MetaForge options with no

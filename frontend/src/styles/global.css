@@ -617,7 +617,8 @@ h3 {
 .ratings__item .evidence,
 .attachments__item .rating-details,
 .attachments__item .evidence,
-.attachments__reason {
+.attachments__reason,
+.attachments__note {
   grid-column: 1 / -1;
 }
 
@@ -656,6 +657,20 @@ h3 {
 
 .attachments__reason {
   font-size: 0.85rem;
+  color: var(--colour-text-muted);
+}
+
+/* Indented to line up with the option name rather than its radio button. */
+.attachments__note {
+  padding-inline-start: calc(1.1rem + var(--space-2));
+  font-size: 0.85rem;
+  color: var(--colour-text-muted);
+  overflow-wrap: anywhere;
+}
+
+.attachment-category__hint {
+  margin: var(--space-2) 0 0;
+  font-size: 0.8rem;
   color: var(--colour-text-muted);
 }
 
@@ -1135,6 +1150,10 @@ h3 {
   .compare-attachments .builder-option .evidence {
     grid-column: 1;
     grid-row: auto;
+  }
+
+  .compare-attachments .attachments__note {
+    padding-inline-start: 0;
   }
 
   .build-ratings__item {

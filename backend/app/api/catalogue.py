@@ -16,7 +16,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from app.db.connection import BACKEND_DIRECTORY, DEFAULT_DATABASE_PATH, open_connection
-from app.metaforge import SnapshotError, read_modification_categories
+from app.metaforge import ModificationMetadata, SnapshotError, read_modification_metadata
 from app.schemas.catalogue_api import (
     CategoryResponse,
     GameVersionResponse,
@@ -41,31 +41,41 @@ DatabasePath = Annotated[Path, Depends(get_database_path)]
 
 
 @lru_cache(maxsize=1)
-def load_modification_categories(path: Path) -> dict[str, str]:
+def load_modification_metadata(path: Path) -> ModificationMetadata:
     try:
-        return read_modification_categories(path)
+        return read_modification_metadata(path)
     except SnapshotError as error:
         if not isinstance(error.__cause__, FileNotFoundError):
             raise
         logger.warning(
             "MetaForge snapshot not found at %s. Imported attachments with unknown categories "
-            "cannot be selected. Restore the snapshot or set METAFORGE_SNAPSHOT_PATH, then restart the backend.",
+            "cannot be selected, and MetaForge modification notes are unavailable. "
+            "Restore the snapshot or set METAFORGE_SNAPSHOT_PATH, then restart the backend.",
             path,
         )
-        return {}
+        return ModificationMetadata(categories={}, notes={})
 
 
-def get_modification_categories() -> dict[str, str]:
+def get_modification_metadata() -> ModificationMetadata:
     override = os.environ.get("METAFORGE_SNAPSHOT_PATH")
     path = Path(override) if override else DEFAULT_METAFORGE_SNAPSHOT_PATH
     try:
-        return load_modification_categories(path)
+        return load_modification_metadata(path)
     except SnapshotError as error:
-        logger.error("Could not load MetaForge modification categories: %s", error)
+        logger.error("Could not load MetaForge modification metadata: %s", error)
         raise HTTPException(status_code=503, detail="The configured MetaForge snapshot could not be loaded.") from error
 
 
+def get_modification_categories() -> dict[str, str]:
+    return get_modification_metadata().categories
+
+
+def get_modification_notes() -> dict[tuple[str, str], str]:
+    return get_modification_metadata().notes
+
+
 ModificationCategories = Annotated[dict[str, str], Depends(get_modification_categories)]
+ModificationNotes = Annotated[dict[tuple[str, str], str], Depends(get_modification_notes)]
 VersionId = Annotated[int | None, Query(description="Only use evidence that applies to this game version.")]
 PlatformId = Annotated[int | None, Query(description="Only use evidence that applies to this platform.")]
 
@@ -157,12 +167,14 @@ def list_weapons(
 @router.get("/weapons/{weapon_id}")
 def get_weapon(
     weapon_id: int, database_path: DatabasePath, modification_categories: ModificationCategories,
-    version_id: VersionId = None, platform_id: PlatformId = None,
+    modification_notes: ModificationNotes, version_id: VersionId = None, platform_id: PlatformId = None,
 ) -> WeaponDetail:
     """Return one confirmed weapon with its ratings, images and attachments."""
     with catalogue_connection(database_path) as connection:
         request = build_scope_request(connection, version_id, platform_id)
-        weapon = catalogue.get_weapon_detail(connection, weapon_id, request, modification_categories)
+        weapon = catalogue.get_weapon_detail(
+            connection, weapon_id, request, modification_categories, modification_notes,
+        )
 
     if weapon is None:
         raise HTTPException(

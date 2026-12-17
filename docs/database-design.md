@@ -394,12 +394,24 @@ establishes the one-per-category selection rule. Category assignments remain
 community classifications from the local MetaForge snapshot. The backend
 matches `weapon-modifications[].slug` to the immutable provider slug in each
 imported attachment's original name evidence, then reads `subcategory`.
-It does not match by display name, read prices or effects, create rows or
+It does not match by display name, read prices, create rows or
 edit review history. Duplicate slugs, missing/invalid labels, cosmetic
 categories and `Other` do not establish categories. Imported options with
 no category cannot be selected. Independently sourced options with no
 category are not grouped into a guessed slot. The mapping is read-only and
 cached per backend process; restart it when the configured snapshot changes.
+
+**MetaForge modification notes:** Weapon-specific `weapon_prices[].effect`
+text is read from the same snapshot for display only, keyed by
+`(modification slug, weapon slug)`. The weapon slug comes from the weapon's
+imported appearance evidence; each `weapon_prices` row is matched to it
+through the same record's `compatible_weapons` name. Repeated names,
+duplicate slugs, included parts, empty text, the top-level `effect` and
+generated descriptions establish no note, and a note is never copied to
+another weapon. Notes are not stored, parsed into numbers or used for
+ratings, because `attachment_effects` holds only signed numeric changes and
+many notes are qualitative or mixed. A missing note means MetaForge reported
+nothing, not that the option has no effect.
 The existing SQLite schema does not need a migration.
 
 ## Displaying versus comparing values
