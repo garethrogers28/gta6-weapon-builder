@@ -45,8 +45,14 @@ class ComparisonTests(BuildTestCase):
         self.assertNotIn("winner", result)
         rows = {row["stat_id"]: row for row in result["stats"]}
         self.assertEqual(rows[self.stat_id]["difference"], "0.2")
+        self.assertEqual((rows[self.stat_id]["difference_a"], rows[self.stat_id]["difference_b"]), ("+0.2", "-0.2"))
         self.assertEqual(rows[self.stat_id]["winner"], "A")
+        # Lower is better: A is one higher, so B has the better rating.
+        self.assertEqual((rows[second]["difference_a"], rows[second]["difference_b"]), ("+1", "-1"))
         self.assertEqual(rows[second]["winner"], "B")
+        # Community numerical ordering never applies to verified comparisons.
+        self.assertIsNone(rows[self.stat_id]["higher_build"])
+        self.assertIsNone(rows[second]["higher_build"])
         self.assertEqual(rows[second]["better_direction"], "lower")
         self.assertTrue(rows[second]["direction_evidence"])
         self.assertTrue(rows[second]["scale_evidence"])
@@ -76,6 +82,7 @@ class ComparisonTests(BuildTestCase):
         self.load()
         [row] = self.compare()["stats"]
         self.assertEqual((row["difference"], row["winner"]), ("0", "No difference"))
+        self.assertEqual((row["difference_a"], row["difference_b"]), ("0", "0"))
 
     def test_missing_different_and_unverified_scales_keep_displayed_values(self):
         other_scale = self.catalogue.scale("Other fictional scale")
@@ -88,6 +95,8 @@ class ComparisonTests(BuildTestCase):
         for row in self.compare()["stats"]:
             self.assertEqual(row["rating_b"]["value"]["display_text"], "2")
             self.assertIsNone(row["difference"])
+            self.assertIsNone(row["difference_a"])
+            self.assertIsNone(row["difference_b"])
             self.assertIsNone(row["winner"])
             self.assertIn("scale", row["reason"])
 
@@ -118,7 +127,9 @@ class ComparisonTests(BuildTestCase):
         for version, platform in [(w, p), (v, q)]:
             [row] = self.compare(version_id=version, platform_id=platform)["stats"]
             self.assertEqual(row["difference"], "-1")
+            self.assertEqual((row["difference_a"], row["difference_b"]), ("-1", "+1"))
             self.assertIsNone(row["winner"])
+            self.assertIsNone(row["higher_build"])
             self.assertIsNone(row["direction_evidence"])
 
     def test_incompatible_build_blocks_comparison(self):
@@ -154,6 +165,7 @@ class ComparisonTests(BuildTestCase):
         self.load()
         [row] = self.compare()["stats"]
         self.assertEqual(row["difference"], "-0." + "0" * 30 + "1")
+        self.assertEqual(row["difference_b"], "+0." + "0" * 30 + "1")
         self.assertIsNone(row["winner"])
         self.assertIsNone(row["direction_evidence"])
 

@@ -56,9 +56,17 @@ another weapon to replace that side. Collapsing the editor keeps the selection
 and combination status visible. Leaving either the builder or the comparison
 view, or reloading the page, clears its selections.
 
-Each stat shows the calculated difference **A minus B** when supported.
-A positive difference means A has the larger number, not necessarily the
-better rating. Only verified directions allow a better rating to be highlighted.
+The comparison table lists Build A, the statistic, then Build B. When a
+difference can be calculated, each build's value shows its difference from
+the other build in brackets, for example 5.0 (-0.2) and 5.2 (+0.2). A positive
+difference means that build has the larger number, not necessarily the better
+rating. Green highlights the better rating when a verified better direction
+exists (including lower-is-better statistics). MetaForge community ratings have
+no verified direction, so green highlights the higher number instead; a
+verified direction always takes precedence. The other cell stays neutral, and
+the signed differences remain visible so colour is never the only cue. Screen
+readers also announce Better, Worse, Higher or Lower.
+Equal values show **No difference**.
 There is no overall winner.
 
 By default the frontend calls the backend at `http://127.0.0.1:8000`. To use a

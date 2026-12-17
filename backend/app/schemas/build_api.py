@@ -130,7 +130,14 @@ class StatComparison(BaseModel):
     rating_a: EvaluatedRating | None
     rating_b: EvaluatedRating | None
     difference: str | None = None
+    # Signed relative differences for display: A − B and B − A, for example
+    # "-0.2" and "+0.2". "0" for both when equal; None when not comparable.
+    difference_a: str | None = None
+    difference_b: str | None = None
     winner: Literal["A", "B", "No difference"] | None = None
+    # Community comparisons only: which build has the numerically higher
+    # value. This is ordering, not a claim that higher is better.
+    higher_build: Literal["A", "B"] | None = None
     reason: str | None = None
     better_direction: Literal["higher", "lower"] | None = None
     scale_evidence: EvidenceSource | None = None

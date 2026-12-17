@@ -140,6 +140,7 @@ def compare_community(connection: sqlite3.Connection, row: StatComparison, a: Ev
     row.community_scale = scale_a
     delta = record_difference(row, value_a, value_b)
     if delta is not None and delta != 0:
+        row.higher_build = "A" if delta > 0 else "B"
         row.reason = "The community scale does not establish which value is better."
 
 
@@ -152,7 +153,12 @@ def record_difference(row: StatComparison, first: str, second: str) -> Decimal |
     delta = Decimal(difference)
     if delta == 0:
         row.difference = "0"
+        row.difference_a = row.difference_b = "0"
         row.winner = "No difference"
     else:
         row.difference = difference
+        # Each build's value relative to the other, with an explicit sign.
+        # copy_negate only flips the sign, so B − A is as exact as A − B.
+        row.difference_a = format(delta, "+f")
+        row.difference_b = format(delta.copy_negate(), "+f")
     return delta

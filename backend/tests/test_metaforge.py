@@ -656,6 +656,12 @@ class MetaForgeImportTests(unittest.TestCase):
             self.assertFalse(row.rating_a.value.scale_verified)
             self.assertIsNone(row.rating_a.value.numeric_value)
         self.assertEqual(rows["Damage"].difference, "0.10")
+        self.assertEqual((rows["Damage"].difference_a, rows["Damage"].difference_b), ("+0.10", "-0.10"))
+        # Numerical ordering only: A is higher for Damage, B is higher for Accuracy and Magazine.
+        self.assertEqual(
+            [rows[label].higher_build for label in ("Damage", "Accuracy", "Magazine", "Handling", "Fire rate")],
+            ["A", "B", "B", None, None],
+        )
         self.assertEqual(rows["Accuracy"].difference, "-10")
         self.assertEqual(rows["Magazine"].difference, "-28")
         self.assertEqual(rows["Magazine"].community_scale.unit, "rounds")

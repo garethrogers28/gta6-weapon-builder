@@ -8,6 +8,7 @@ import StatusMessage from '../catalogue/StatusMessage.jsx';
 import UnavailableNotice from '../catalogue/UnavailableNotice.jsx';
 import WeaponImage from '../catalogue/WeaponImage.jsx';
 import AttachmentPicker from './AttachmentPicker.jsx';
+import { describeComparisonCell } from './comparisonCells.js';
 import { CombinationBanner, EvaluatedValue, RatingDetails } from './WeaponBuilder.jsx';
 
 function BuildOptions({ build, scope, onChange }) {
@@ -79,22 +80,35 @@ function BuildPicker({ side, weapons, build, scope, onChange, combination }) {
   );
 }
 
-function RatingCell({ side, rating, winner, combination }) {
-  const won = winner === side;
+function RatingCell({ side, row, rating, combination }) {
+  const cell = describeComparisonCell(row, side);
+  const other = side === 'A' ? 'B' : 'A';
   return (
-    <div className={`build-ratings__column compare-value compare-value--${side.toLowerCase()}${won ? ' compare-value--winner' : ''}`}>
+    <div className={`build-ratings__column compare-value compare-value--${side.toLowerCase()} compare-value--${cell.tone}`}>
       <span className="compare-value__build field-label">Build {side}</span>
-      {rating ? <EvaluatedValue rating={rating} combination={combination} /> : <UnavailableNotice reason="Stat not recorded" />}
-      {won && <strong className="compare-value__winner">Better rating</strong>}
+      {rating ? (
+        <div className="compare-value__line">
+          <EvaluatedValue rating={rating} combination={combination} />
+          {cell.difference && (
+            <span className="compare-value__difference">
+              <span className="visually-hidden">Difference from Build {other}: </span>({cell.difference})
+            </span>
+          )}
+        </div>
+      ) : <UnavailableNotice reason="Stat not recorded" />}
+      {/* "No difference" stays visible; directional labels are for screen readers only, because the
+          green highlight and the visible signed difference already show them. */}
+      {cell.label && (
+        <span className={cell.tone === 'neutral' ? 'compare-value__result' : 'visually-hidden'}>{cell.label}</span>
+      )}
     </div>
   );
 }
 
 function ComparisonRatings({ comparison }) {
   const { comparison_valid, stats } = comparison;
-  const hasDifferences = stats.some((row) => row.difference !== null);
-  const communityStats = stats.filter((row) => row.community_scale && row.difference !== null);
-  const mixed = stats.some((row) => row.scale_evidence && row.difference !== null);
+  const highlightsBetter = stats.some((row) => row.winner === 'A' || row.winner === 'B');
+  const highlightsHigher = stats.some((row) => row.higher_build);
   const reasons = new Map();
   for (const row of stats) {
     if (row.difference !== null || !row.reason || !comparison_valid) continue;
@@ -104,14 +118,10 @@ function ComparisonRatings({ comparison }) {
 
   return (
     <section className="panel comparison-ratings" aria-label="Rating comparison">
-      {hasDifferences && (
+      {(highlightsBetter || highlightsHigher) && (
         <p className="comparison-ratings__key">
-          Differences are A minus B.
-          {communityStats.length > 0 && (
-            <> {mixed ? `${communityStats.map((row) => row.stat_name).join(', ')}: ` : ''}
-              MetaForge community scales are not independently verified. Larger values aren’t necessarily better.
-            </>
-          )}
+          {highlightsBetter && 'Green highlights the better verified rating. '}
+          {highlightsHigher && 'Green highlights the higher community rating.'}
         </p>
       )}
       {[...reasons].map(([reason, rows]) => {
@@ -136,26 +146,18 @@ function ComparisonRatings({ comparison }) {
         <section key={row.stat_id} className="compare-stat" aria-labelledby={`compare-stat-${row.stat_id}`}>
           <div className="compare-stat__metric">
             <h3 id={`compare-stat-${row.stat_id}`}>{row.stat_name}</h3>
-            {row.difference === null ? (
-              comparison_valid && reasons.get(row.reason)?.length === 1 &&
-              row.rating_a?.available && row.rating_b?.available && <UnavailableNotice field="Difference" reason={row.reason} />
-            ) : (
-              <>
-                <strong className="compare-difference">
-                  {row.winner === 'No difference' ? 'No difference' : `A − B: ${row.difference}`}
-                  {row.community_scale?.unit === 'rounds' && row.winner !== 'No difference' && ' rounds'}
-                </strong>
-                {row.better_direction && <span className="small-print">
-                  {row.better_direction === 'higher' ? 'Higher' : 'Lower'} is better
-                </span>}
-                {!row.community_scale && row.reason && <span className="small-print">{row.reason}</span>}
-              </>
+            {row.difference === null && comparison_valid && reasons.get(row.reason)?.length === 1 &&
+              row.rating_a?.available && row.rating_b?.available && (
+              <UnavailableNotice field="Difference" reason={row.reason} />
+            )}
+            {row.difference !== null && row.better_direction && row.winner !== 'No difference' && (
+              <span className="small-print compare-stat__direction">
+                {row.better_direction === 'higher' ? 'Higher' : 'Lower'} is better
+              </span>
             )}
           </div>
-          <RatingCell side="A" rating={row.rating_a} winner={row.winner}
-            combination={comparison.build_a.combination} />
-          <RatingCell side="B" rating={row.rating_b} winner={row.winner}
-            combination={comparison.build_b.combination} />
+          <RatingCell side="A" row={row} rating={row.rating_a} combination={comparison.build_a.combination} />
+          <RatingCell side="B" row={row} rating={row.rating_b} combination={comparison.build_b.combination} />
           <details className="rating-details compare-stat__details">
             <summary>Rating details</summary>
             {row.community_scale && (
@@ -164,7 +166,7 @@ function ComparisonRatings({ comparison }) {
                 {row.community_scale.unit === 'rounds' ? ' · Capacity in rounds' : ' · Rating out of 10'}
               </p>
             )}
-            {(row.difference === null || row.community_scale) && row.reason && <p className="small-print">{row.reason}</p>}
+            {row.reason && <p className="small-print">{row.reason}</p>}
             <div className="compare-pair">
               {[[row.rating_a, 'A'], [row.rating_b, 'B']].map(([rating, side]) => (
                 <div key={side}>

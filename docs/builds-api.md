@@ -225,7 +225,9 @@ Each `stats` entry has:
 | `stat_id`, `stat_name` | Catalogue stat identity and display label. Only the ID is used to match ratings. |
 | `rating_a`, `rating_b` | Evaluated rating objects as above, including base, effect and method sources, or `null` for an absent stat. `value_source` distinguishes calculated from displayed ratings. |
 | `difference` | Calculated A minus B as decimal text, `"0"` for equality or `null` when unavailable. Never inferred from a bar or a displayed change alone. |
+| `difference_a`, `difference_b` | Each build's value relative to the other (A − B and B − A) with an explicit sign, for example `"-0.2"` and `"+0.2"`. Both `"0"` for equality and `null` whenever `difference` is `null`. Exact decimal text. |
 | `winner` | `"A"`, `"B"`, `"No difference"` or `null`. Applies only to this stat. |
+| `higher_build` | `"A"` or `"B"` for a non-zero community comparison: which build has the numerically higher value. Ordering only, not a claim that higher is better. `null` for verified comparisons, equal values and unavailable comparisons. |
 | `better_direction` | `"higher"` or `"lower"` when used to declare a winner, otherwise `null`. |
 | `scale_evidence`, `direction_evidence` | Source objects for the shared scale and direction when used, otherwise `null`. |
 | `community_scale` | Separate community provenance: `field`, `unit` (`points_out_of_10` or `rounds`) and `source_url`. Otherwise `null`. Never a verified scale record. |
