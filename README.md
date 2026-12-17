@@ -35,17 +35,23 @@ the page shows "Backend unavailable" with a **Try again** button.
 
 Use **Catalogue** in the header to browse, search by name or filter by
 category, game version and platform. Open a card for its details, then choose
-**Customise this weapon**. Confirmed and community-reported attachments can be
-selected, but only verified effects change a rating. Open **Sources** or
+**Customise this weapon**. Open a modification category to pick one option.
+Picking another replaces it without changing other categories. **Default**
+clears just that category, and **Reset selections** clears the whole build.
+Only verified effects change a rating. Open **Sources** or
 **Rating details** to inspect provenance and verification. Missing values show
 **Data unavailable**. Version and platform filters appear only when options
 exist. Calculated ratings remain distinct from recorded values.
 
-For a side-by-side comparison, choose the game version and platform on the
-catalogue page, then select **Compare builds** in the header. Both selectors list all weapons
-confirmed for that context, regardless of catalogue search or category.
+For a side-by-side comparison, choose the game version, platform and category
+on the catalogue page, then select **Compare builds** in the header. Both weapon
+selectors use the comparison's shared **Category** filter and ignore catalogue
+search text. Changing this filter leaves the catalogue filter alone and clears
+only builds whose weapons no longer match, including their attachments.
+**All categories** lists every weapon available for the selected version and platform.
 Choose the same weapon twice or two different weapons. Open **Edit attachments**
-on either side, use **Reset selections** to clear its attachments, or choose
+on either side to use the same category controls independently, use **Reset
+selections** to clear its attachments, or choose
 another weapon to replace that side. Collapsing the editor keeps the selection
 and combination status visible. Leaving either the builder or the comparison
 view, or reloading the page, clears its selections.
@@ -122,9 +128,11 @@ To run the complete backend test suite, from the `backend` directory:
 
 The tests use Python's built-in `unittest` module, so nothing extra needs to
 be installed. They use temporary and in-memory databases with clearly
-fictional test rows, and never touch `backend\catalogue.db`.
+fictional test rows, and never touch `backend\catalogue.db`. From the
+`frontend` directory, run `node --test` for the selection tests.
 
-Start Uvicorn:
+Start Uvicorn from the `backend` directory. No virtual environment activation
+or environment variable is required:
 
 ```powershell
 .\.venv\Scripts\python.exe -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
@@ -134,9 +142,21 @@ Open [http://127.0.0.1:8000/health](http://127.0.0.1:8000/health). The response
 should be `{"status":"ok"}`. Interactive API docs are available at
 [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs).
 
-No virtual environment activation or environment variables are required. If a
-port is already in use, choose a free port in the relevant start command and
-use that port in the browser.
+The backend reads `backend\provider-cache\metaforge-gta6.json` for MetaForge
+modification categories. The default is relative to the backend directory, not
+the terminal's working directory. To use a different local snapshot, set
+`METAFORGE_SNAPSHOT_PATH` before starting Uvicorn, for example:
+
+```powershell
+$env:METAFORGE_SNAPSHOT_PATH = "$env:TEMP\metaforge-gta6.json"
+```
+
+If the snapshot is missing, the backend logs a warning with the path. The
+catalogue still works, but imported attachments whose categories are unknown
+cannot be selected. An unreadable or malformed snapshot reports a service
+error on requests that need it. Restart the backend after adding or replacing
+the snapshot.
+If a port is already in use, choose a free port in the relevant start command.
 
 The read-only catalogue API is available under `/catalogue`, for example
 [http://127.0.0.1:8000/catalogue/weapons](http://127.0.0.1:8000/catalogue/weapons).
@@ -159,14 +179,16 @@ from the latest in-game values. This is an unofficial GTA VI companion applicati
 The integration reads a local copy of the
 [GTA 6 database response](https://metaforge.app/api/gta-6/database). Keep the
 snapshot outside the repository or in the ignored `backend\provider-cache\`
-directory; never commit snapshots or copy them into the frontend's public
+directory; use `metaforge-gta6.json` there for the backend default. Never
+commit snapshots or copy them into the frontend's public
 assets. No network request or API credentials are needed to process an existing
 snapshot.
 
-From the `backend` directory, validate the existing snapshot:
+The command-line tools take an explicit snapshot path. From the `backend`
+directory, validate the cached snapshot:
 
 ```powershell
-.\.venv\Scripts\python.exe -m app.metaforge --dry-run "$env:TEMP\metaforge-gta6.json"
+.\.venv\Scripts\python.exe -m app.metaforge --dry-run .\provider-cache\metaforge-gta6.json
 ```
 
 Replace the path if you saved it elsewhere. The command checks the weapon and
@@ -183,7 +205,7 @@ command against the real catalogue:
 
 ```powershell
 Copy-Item .\catalogue.db "$env:TEMP\catalogue-import-test.db"
-.\.venv\Scripts\python.exe -m app.metaforge --import --database "$env:TEMP\catalogue-import-test.db" "$env:TEMP\metaforge-gta6.json"
+.\.venv\Scripts\python.exe -m app.metaforge --import --database "$env:TEMP\catalogue-import-test.db" .\provider-cache\metaforge-gta6.json
 ```
 
 `--import` needs an existing, initialised database and never creates one.
@@ -226,7 +248,7 @@ From `backend`, run the read-only audit against a copy of the populated catalogu
 
 ```powershell
 Copy-Item .\catalogue.db "$env:TEMP\catalogue-image-audit.db"
-.\.venv\Scripts\python.exe -m app.metaforge_images --database "$env:TEMP\catalogue-image-audit.db" "$env:TEMP\metaforge-gta6.json"
+.\.venv\Scripts\python.exe -m app.metaforge_images --database "$env:TEMP\catalogue-image-audit.db" .\provider-cache\metaforge-gta6.json
 ```
 
 The audit matches existing weapons by their imported slug, not their display

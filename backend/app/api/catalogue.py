@@ -4,15 +4,19 @@ Every endpoint opens its own database connection and closes it before the
 response is returned. Nothing here changes the catalogue.
 """
 
+import logging
+import os
 import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager
+from functools import lru_cache
 from pathlib import Path
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
-from app.db.connection import DEFAULT_DATABASE_PATH, open_connection
+from app.db.connection import BACKEND_DIRECTORY, DEFAULT_DATABASE_PATH, open_connection
+from app.metaforge import SnapshotError, read_modification_categories
 from app.schemas.catalogue_api import (
     CategoryResponse,
     GameVersionResponse,
@@ -24,6 +28,8 @@ from app.services import catalogue
 from app.services.evidence import ScopeRequest
 
 router = APIRouter(prefix="/catalogue", tags=["catalogue"])
+logger = logging.getLogger(__name__)
+DEFAULT_METAFORGE_SNAPSHOT_PATH = BACKEND_DIRECTORY / "provider-cache" / "metaforge-gta6.json"
 
 
 def get_database_path() -> Path:
@@ -32,6 +38,34 @@ def get_database_path() -> Path:
 
 
 DatabasePath = Annotated[Path, Depends(get_database_path)]
+
+
+@lru_cache(maxsize=1)
+def load_modification_categories(path: Path) -> dict[str, str]:
+    try:
+        return read_modification_categories(path)
+    except SnapshotError as error:
+        if not isinstance(error.__cause__, FileNotFoundError):
+            raise
+        logger.warning(
+            "MetaForge snapshot not found at %s. Imported attachments with unknown categories "
+            "cannot be selected. Restore the snapshot or set METAFORGE_SNAPSHOT_PATH, then restart the backend.",
+            path,
+        )
+        return {}
+
+
+def get_modification_categories() -> dict[str, str]:
+    override = os.environ.get("METAFORGE_SNAPSHOT_PATH")
+    path = Path(override) if override else DEFAULT_METAFORGE_SNAPSHOT_PATH
+    try:
+        return load_modification_categories(path)
+    except SnapshotError as error:
+        logger.error("Could not load MetaForge modification categories: %s", error)
+        raise HTTPException(status_code=503, detail="The configured MetaForge snapshot could not be loaded.") from error
+
+
+ModificationCategories = Annotated[dict[str, str], Depends(get_modification_categories)]
 VersionId = Annotated[int | None, Query(description="Only use evidence that applies to this game version.")]
 PlatformId = Annotated[int | None, Query(description="Only use evidence that applies to this platform.")]
 
@@ -122,12 +156,13 @@ def list_weapons(
 
 @router.get("/weapons/{weapon_id}")
 def get_weapon(
-    weapon_id: int, database_path: DatabasePath, version_id: VersionId = None, platform_id: PlatformId = None
+    weapon_id: int, database_path: DatabasePath, modification_categories: ModificationCategories,
+    version_id: VersionId = None, platform_id: PlatformId = None,
 ) -> WeaponDetail:
     """Return one confirmed weapon with its ratings, images and attachments."""
     with catalogue_connection(database_path) as connection:
         request = build_scope_request(connection, version_id, platform_id)
-        weapon = catalogue.get_weapon_detail(connection, weapon_id, request)
+        weapon = catalogue.get_weapon_detail(connection, weapon_id, request, modification_categories)
 
     if weapon is None:
         raise HTTPException(

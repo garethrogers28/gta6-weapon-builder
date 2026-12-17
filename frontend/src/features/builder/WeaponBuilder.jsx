@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import { evaluateBuild, getWeapon } from '../../api/catalogueClient.js';
 import { useApiData } from '../../api/useApiData.js';
-import { COMPATIBILITY_LABELS } from '../catalogue/compatibilityLabels.js';
 import EvidenceSources from '../catalogue/EvidenceSources.jsx';
 import RatingValue from '../catalogue/RatingValue.jsx';
 import RequestError from '../catalogue/RequestError.jsx';
@@ -9,6 +8,7 @@ import StatusMessage from '../catalogue/StatusMessage.jsx';
 import UnavailableNotice from '../catalogue/UnavailableNotice.jsx';
 import VerificationBadge from '../catalogue/VerificationBadge.jsx';
 import WeaponImage, { ImageCredit } from '../catalogue/WeaponImage.jsx';
+import AttachmentPicker from './AttachmentPicker.jsx';
 
 // How each combination status from the API is styled, and what it means for
 // the user. The backend decides the status; this only presents it.
@@ -41,47 +41,6 @@ function describeValueSource(rating) {
     return 'Verified as unchanged';
   }
   return null;
-}
-
-export function AttachmentPicker({ attachments, selectedIds, onToggle, onReset }) {
-  if (attachments.length === 0) {
-    return <p className="muted">No attachments are recorded for this weapon.</p>;
-  }
-
-  return (
-    <>
-      <ul className="attachments">
-        {attachments.map((attachment) => (
-          <li key={attachment.attachment_id} className="attachments__item builder-option">
-            <label className="builder-option__label">
-              <input
-                type="checkbox"
-                checked={selectedIds.includes(attachment.attachment_id)}
-                disabled={!attachment.selectable}
-                onChange={() => onToggle(attachment.attachment_id)}
-              />
-              <span className="attachments__name">{attachment.name}</span>
-            </label>
-            {!attachment.selectable && (
-              <span className="attachments__reason">
-                {COMPATIBILITY_LABELS[attachment.compatibility] || attachment.compatibility}
-                {attachment.reason && `: ${attachment.reason}`}
-              </span>
-            )}
-            <EvidenceSources sources={attachment.compatibility_evidence} label="Sources" />
-          </li>
-        ))}
-      </ul>
-      <button
-        type="button"
-        className="button button--ghost builder__reset"
-        onClick={onReset}
-        disabled={selectedIds.length === 0}
-      >
-        Reset selections
-      </button>
-    </>
-  );
 }
 
 export function CombinationBanner({ combination, compact = false }) {
@@ -210,12 +169,6 @@ function BuildWorkspace({ weapon, versionId, platformId, scopeDescription }) {
     [weapon.id, selectionKey, versionId, platformId],
   );
 
-  function toggleAttachment(attachmentId) {
-    setSelectedIds((current) =>
-      current.includes(attachmentId) ? current.filter((id) => id !== attachmentId) : [...current, attachmentId],
-    );
-  }
-
   const { name, main_image: image } = weapon;
   return (
     <article className="weapon-detail">
@@ -236,8 +189,7 @@ function BuildWorkspace({ weapon, versionId, platformId, scopeDescription }) {
           <AttachmentPicker
             attachments={weapon.attachments}
             selectedIds={selectedIds}
-            onToggle={toggleAttachment}
-            onReset={() => setSelectedIds([])}
+            onChange={setSelectedIds}
           />
         </section>
 

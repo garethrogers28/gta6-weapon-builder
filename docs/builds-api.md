@@ -30,17 +30,19 @@ docs at `http://127.0.0.1:8000/docs` describe the same request and response.
 Values must be whole numbers, not text: `"5"` is rejected. Unrecognised
 fields are rejected, so a misspelt field is reported rather than ignored.
 
-Each selected attachment must be **individually selectable**: its own set
-for this weapon must be confirmed compatible for the request. These are the
-attachments marked `"selectable": true` in `GET /catalogue/weapons/{weapon_id}`.
+Each selected attachment must be marked `"selectable": true` in
+`GET /catalogue/weapons/{weapon_id}`. A build may include at most one option
+per established `category.name`. Omit that category's attachment ID for
+**Default**. This rule applies independently to each build in a comparison.
+Selecting different categories is not evidence that the whole set fits.
 
 ## Errors
 
 | Status | When |
 |---|---|
 | `404` | `weapon_id` is not a confirmed weapon for the request. |
-| `422` | The request is badly formed; an attachment is selected more than once; `version_id` or `platform_id` is not a verified id; or an attachment is unknown or not individually selectable. Selections are never silently dropped. |
-| `503` | The database has not been created. |
+| `422` | The request is malformed; an attachment is selected twice; two selections share an established category; a version or platform ID is not verified; or an attachment is unknown or not individually selectable. Selections are never silently dropped. |
+| `503` | The database has not been created, or the MetaForge snapshot exists but is unreadable or has an invalid structure. A missing snapshot instead leaves imported attachments without a category unselectable. |
 
 Our own errors have a text `detail`. Badly formed requests use FastAPI's list
 form, for example:

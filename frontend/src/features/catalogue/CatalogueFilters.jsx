@@ -29,6 +29,20 @@ function FilterSelect({ id, label, anyLabel, value, onChange, options, getOption
   );
 }
 
+export function CategoryFilter({ id, value, onChange, categories }) {
+  return (
+    <FilterSelect
+      id={id}
+      label="Category"
+      anyLabel="All categories"
+      value={value}
+      onChange={onChange}
+      options={categories}
+      getOptionLabel={(category) => category.name}
+    />
+  );
+}
+
 export default function CatalogueFilters({
   searchText,
   onSearchTextChange,
@@ -58,14 +72,11 @@ export default function CatalogueFilters({
           onChange={(event) => onSearchTextChange(event.target.value)}
         />
       </div>
-      <FilterSelect
+      <CategoryFilter
         id="category-filter"
-        label="Category"
-        anyLabel="All categories"
         value={categoryId}
         onChange={onCategoryChange}
-        options={categories}
-        getOptionLabel={(category) => category.name}
+        categories={categories}
       />
       <FilterSelect
         id="version-filter"

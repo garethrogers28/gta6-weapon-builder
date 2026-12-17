@@ -291,7 +291,7 @@ Information has three evidence states. The shared footer credits MetaForge; indi
 - Version and platform filtering is unchanged. MetaForge does not state versions or platforms, so imported claims have `unknown` scope and are hidden when a version or platform is requested.
 - A fact that depends on several others, such as a weapon's listing, which needs both appearance and base-weapon evidence, is only as strong as the weakest of them.
 
-**What community information can do:** list a weapon, and show its name, category, base ratings, stat labels and attachments. An attachment that only MetaForge reports as compatible on its own can be selected. Its compatibility source is expandable.
+**What community information can do:** list a weapon, and show its name, category, base ratings, stat labels and attachments. A community-reported compatible option can be selected if its modification category is available. Its compatibility source is expandable.
 
 **Community base comparisons (Milestone 13):** The [MetaForge scale guide](https://metaforge.app/gta-6/best-weapons-gta-6)
 describes four base ratings out of 10 (`damage`, `accuracy`, `handling`, `range`).
@@ -375,7 +375,7 @@ When the final rating cannot be calculated, it shows **Data unavailable** with t
 | Verified incompatible | Incompatible | No |
 | Applicable verified evidence disagrees | Conflicting evidence | No |
 
-3. **Combinations:** any combination of selectable attachments can be explored. For two or more attachments, the backend looks for the set with **exactly** those members:
+3. **Combinations:** only one selection per established category is allowed. For two or more valid selections, the backend still looks for the set with **exactly** those members:
 
 | Compatibility finding for the exact set | Label | Stats |
 |---|---|---|
@@ -389,7 +389,18 @@ When the final rating cannot be calculated, it shows **Data unavailable** with t
 - An effect recorded for a set does not prove that the combination fits. Only a compatibility finding for the exact set can do that, so a set's effects are shown only once the combination is verified.
 - If one source shows both the fit and the effect, it gets two evidence records, one for each fact.
 
-**Grouping:** attachments are listed alphabetically by name. This is a display choice, not a claim about the game. Attachment categories are not part of the initial design. They will be added only if GTA 6 evidence shows meaningful categories. Adding them would take two tables with the same structure as `categories` and `weapon_categories`.
+**Modification categories:** The project owner's gameplay observation
+establishes the one-per-category selection rule. Category assignments remain
+community classifications from the local MetaForge snapshot. The backend
+matches `weapon-modifications[].slug` to the immutable provider slug in each
+imported attachment's original name evidence, then reads `subcategory`.
+It does not match by display name, read prices or effects, create rows or
+edit review history. Duplicate slugs, missing/invalid labels, cosmetic
+categories and `Other` do not establish categories. Imported options with
+no category cannot be selected. Independently sourced options with no
+category are not grouped into a guessed slot. The mapping is read-only and
+cached per backend process; restart it when the configured snapshot changes.
+The existing SQLite schema does not need a migration.
 
 ## Displaying versus comparing values
 
@@ -421,7 +432,7 @@ Otherwise the app shows a placeholder.
 ## How the backend evaluates a build
 
 1. **Load the weapon.** A weapon is included when its appearance and base-weapon evidence are verified for the requested version and platform. Its name, category, image and each base rating are worked out separately. Each comes with its sources, or a reason for **Data unavailable**.
-2. **Validate the selections.** Pydantic checks the request shape. Unknown IDs, duplicate selections and attachments that cannot be selected return clear errors rather than being dropped. For two or more attachments, the backend works out the combination label from the exact set.
+2. **Validate the selections.** Pydantic checks the request shape. Unknown IDs, repeated IDs, multiple choices from the same category, and attachments that cannot be selected return clear errors rather than being dropped. For two or more accepted attachments, the backend works out the combination label from the exact set.
 3. **Evaluate each stat.**
    - **No attachments selected:** the verified base rating is returned.
    - **One attachment, or a verified combination:** the verified effect for the exact set is used:

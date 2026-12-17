@@ -680,6 +680,37 @@ h3 {
   margin-bottom: var(--space-3);
 }
 
+.attachment-categories {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.attachment-category {
+  min-width: 0;
+  padding: var(--space-2);
+  border: 1px solid var(--colour-border);
+  border-radius: 0.5rem;
+  overflow-wrap: anywhere;
+}
+
+.attachment-category > summary {
+  cursor: pointer;
+  padding-block: var(--space-1);
+}
+
+.attachment-category__selection {
+  margin-inline-start: var(--space-2);
+  font-size: 0.85rem;
+  color: var(--colour-accent-secondary);
+}
+
+.attachment-category__choices {
+  min-width: 0;
+  margin: var(--space-2) 0 0;
+  padding: 0;
+  border: 0;
+}
+
 .builder-option {
   grid-template-columns: minmax(0, 1fr) minmax(0, max-content);
   padding: var(--space-1) var(--space-2);
@@ -893,6 +924,12 @@ h3 {
   margin-bottom: 0;
 }
 
+.comparison__filter {
+  grid-auto-flow: row;
+  grid-template-columns: minmax(0, 20rem);
+  margin-bottom: 0;
+}
+
 .compare-pair {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -939,7 +976,7 @@ h3 {
   display: none;
 }
 
-.compare-attachments summary {
+.compare-attachments > summary {
   padding-block: var(--space-1);
   cursor: pointer;
   font-weight: 600;

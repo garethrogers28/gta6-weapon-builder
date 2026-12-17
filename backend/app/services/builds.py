@@ -16,6 +16,7 @@ docs/database-design.md:
 """
 
 import sqlite3
+from collections.abc import Mapping
 from dataclasses import dataclass
 from decimal import Decimal, Inexact, Rounded, localcontext
 
@@ -84,13 +85,14 @@ class RecordedEffect:
 
 
 def evaluate_build(
-    connection: sqlite3.Connection, weapon_id: int, attachment_ids: list[int], request: ScopeRequest
+    connection: sqlite3.Connection, weapon_id: int, attachment_ids: list[int], request: ScopeRequest,
+    modification_categories: Mapping[str, str] | None = None,
 ) -> BuildEvaluation | None:
     """Evaluate a build, or return None if the weapon is not confirmed for the request.
 
     Raises SelectionError when a selected attachment cannot be selected.
     """
-    weapon = get_weapon_detail(connection, weapon_id, request)
+    weapon = get_weapon_detail(connection, weapon_id, request, modification_categories)
     if weapon is None:
         return None
 
@@ -135,6 +137,7 @@ def check_selections(options: list[AttachmentOption], attachment_ids: list[int])
         options_by_id[option.attachment_id] = option
 
     selected = []
+    selected_categories = set()
     for attachment_id in attachment_ids:
         option = options_by_id.get(attachment_id)
         if option is None:
@@ -143,9 +146,16 @@ def check_selections(options: list[AttachmentOption], attachment_ids: list[int])
                 "for the requested version and platform."
             )
         if not option.selectable:
+            if option.selection_reason:
+                raise SelectionError(f"Attachment {attachment_id} cannot be selected: {option.selection_reason}")
             raise SelectionError(
                 f"Attachment {attachment_id} cannot be selected: its compatibility is {option.compatibility}."
             )
+        if option.category is not None:
+            category = option.category.name
+            if category in selected_categories:
+                raise SelectionError(f"Only one modification can be selected in the {category} category.")
+            selected_categories.add(category)
         selected.append(option)
 
     return selected

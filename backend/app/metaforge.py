@@ -73,6 +73,7 @@ STAT_LABELS = {
 APPEARANCE_CLAIM = "listed in the provider's game catalogue"
 BASE_WEAPON_CLAIM = "provider reports is_unique_variant=false"
 COMPATIBLE_CLAIM = "provider lists the weapon under compatible_weapons and reports included=false"
+MODIFICATION_NAME_CLAIM = "provider modification name"
 
 # How to read back an imported fact from the evidence that supports it. The
 # first column is the fact's id; the rest are compared with the snapshot.
@@ -253,6 +254,13 @@ def claim_notes(reference: str, claim: str) -> str:
     return f"MetaForge {reference}: {claim}"
 
 
+def modification_slug(notes: str | None) -> str | None:
+    if notes is None or not notes.startswith("MetaForge weapon-modifications/"):
+        return None
+    slug, _, claim = notes.removeprefix("MetaForge weapon-modifications/").partition(": ")
+    return slug if slug and claim == MODIFICATION_NAME_CLAIM else None
+
+
 def describe_errors(error: ValidationError) -> str:
     return "; ".join(
         f"{describe_location(problem['loc'])}: {problem['msg']}"
@@ -311,6 +319,27 @@ def validate_rows(
         report.report_extra_fields(section, record)
         valid[record.slug] = record
     return valid
+
+
+def read_modification_categories(path: Path) -> dict[str, str]:
+    """Read category claims by slug. Duplicate rows never establish a category."""
+    categories = {}
+    seen = set()
+    for row in read_snapshot(path).modifications:
+        if not isinstance(row, dict):
+            continue
+        slug = row.get("slug")
+        if not isinstance(slug, str) or not slug:
+            continue
+        if slug in seen:
+            categories.pop(slug, None)
+            continue
+        seen.add(slug)
+        category = row.get("subcategory")
+        if (isinstance(category, str) and category and category == category.strip()
+                and category not in COSMETIC_CATEGORIES and category != "Other"):
+            categories[slug] = category
+    return categories
 
 
 def format_provider_number(value: int | Decimal) -> str:
@@ -508,7 +537,7 @@ def find_single_attachment_set(connection: sqlite3.Connection, weapon_id: int, a
 
 
 def stage_attachment(slug: str, name: str, report: MetaForgeImport) -> int:
-    notes = claim_notes(f"weapon-modifications/{slug}", "provider modification name")
+    notes = claim_notes(f"weapon-modifications/{slug}", MODIFICATION_NAME_CLAIM)
     attachment_id = report.find_imported("attachments", notes, (name,))
     if attachment_id is None:
         attachment_id = report.new_id("attachments")

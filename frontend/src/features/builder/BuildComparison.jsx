@@ -1,12 +1,14 @@
 import { useState } from 'react';
 import { compareBuilds, evaluateBuild, getWeapon, getWeapons } from '../../api/catalogueClient.js';
 import { useApiData } from '../../api/useApiData.js';
+import { CategoryFilter } from '../catalogue/CatalogueFilters.jsx';
 import EvidenceSources from '../catalogue/EvidenceSources.jsx';
 import RequestError from '../catalogue/RequestError.jsx';
 import StatusMessage from '../catalogue/StatusMessage.jsx';
 import UnavailableNotice from '../catalogue/UnavailableNotice.jsx';
 import WeaponImage from '../catalogue/WeaponImage.jsx';
-import { AttachmentPicker, CombinationBanner, EvaluatedValue, RatingDetails } from './WeaponBuilder.jsx';
+import AttachmentPicker from './AttachmentPicker.jsx';
+import { CombinationBanner, EvaluatedValue, RatingDetails } from './WeaponBuilder.jsx';
 
 function BuildOptions({ build, scope, onChange }) {
   const weapon = useApiData(
@@ -19,10 +21,6 @@ function BuildOptions({ build, scope, onChange }) {
   const { main_image: image, name, attachments } = weapon.data;
   const ids = build.attachment_ids;
   const selected = attachments.filter((item) => ids.includes(item.attachment_id));
-  function toggle(id) {
-    const next = ids.includes(id) ? ids.filter((item) => item !== id) : [...ids, id];
-    onChange({ ...build, attachment_ids: next });
-  }
 
   return (
     <>
@@ -48,8 +46,7 @@ function BuildOptions({ build, scope, onChange }) {
         <AttachmentPicker
           attachments={attachments}
           selectedIds={ids}
-          onToggle={toggle}
-          onReset={() => onChange({ ...build, attachment_ids: [] })}
+          onChange={(attachmentIds) => onChange({ ...build, attachment_ids: attachmentIds })}
         />
       </details>
     </>
@@ -185,11 +182,28 @@ function ComparisonRatings({ comparison }) {
   );
 }
 
-export default function BuildComparison({ versionId, platformId, scopeDescription }) {
+function filterWeapons(weapons, categoryId) {
+  return categoryId === '' ? weapons : weapons.filter(
+    (weapon) => weapon.category.available && String(weapon.category.value.id) === categoryId,
+  );
+}
+
+export default function BuildComparison({ initialCategoryId, categories, versionId, platformId, scopeDescription }) {
+  const [categoryId, setCategoryId] = useState(initialCategoryId);
   const [a, setA] = useState(null);
   const [b, setB] = useState(null);
   const scope = { versionId, platformId };
   const weapons = useApiData((signal) => getWeapons(scope, signal), [versionId, platformId]);
+  const allWeapons = weapons.data ?? [];
+  const matchingWeapons = filterWeapons(allWeapons, categoryId);
+
+  function changeCategory(nextCategoryId) {
+    const matches = filterWeapons(allWeapons, nextCategoryId);
+    setCategoryId(nextCategoryId);
+    if (a && !matches.some((weapon) => weapon.id === a.weapon_id)) setA(null);
+    if (b && !matches.some((weapon) => weapon.id === b.weapon_id)) setB(null);
+  }
+
   const result = useApiData((signal) => {
     if (a && b) return compareBuilds(a, b, scope, signal);
     const build = a || b;
@@ -206,14 +220,23 @@ export default function BuildComparison({ versionId, platformId, scopeDescriptio
         <h2>Compare builds</h2>
         <p>Pick two weapons, or compare different setups on the same weapon.</p>
       </header>
+      <div className="filters comparison__filter">
+        <CategoryFilter
+          id="compare-category-filter"
+          value={categoryId}
+          onChange={changeCategory}
+          categories={categories}
+        />
+        {categories.status === 'error' && <RequestError error={categories.error} onRetry={categories.retry} />}
+      </div>
       {weapons.status === 'loading' && <StatusMessage title="Loading catalogue..." />}
       {weapons.status === 'error' && <RequestError error={weapons.error} onRetry={weapons.retry} />}
-      {weapons.status === 'success' && (weapons.data.length ? (
+      {weapons.status === 'success' && (matchingWeapons.length ? (
         <div className="compare-pair">
-          <BuildPicker side="A" weapons={weapons.data} build={a} scope={scope} onChange={setA} combination={combinationA} />
-          <BuildPicker side="B" weapons={weapons.data} build={b} scope={scope} onChange={setB} combination={combinationB} />
+          <BuildPicker side="A" weapons={matchingWeapons} build={a} scope={scope} onChange={setA} combination={combinationA} />
+          <BuildPicker side="B" weapons={matchingWeapons} build={b} scope={scope} onChange={setB} combination={combinationB} />
         </div>
-      ) : <StatusMessage title="No weapons available for this selection" />)}
+      ) : <StatusMessage title={categoryId ? 'No weapons match this category' : 'No weapons available for this selection'} />)}
       {result.status === 'loading' && <StatusMessage title={a && b ? 'Comparing builds…' : 'Checking build…'} />}
       {result.status === 'error' && <RequestError error={result.error} onRetry={result.retry} />}
       {comparison && <ComparisonRatings comparison={comparison} />}

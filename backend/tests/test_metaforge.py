@@ -3,21 +3,27 @@
 import contextlib
 import io
 import json
+import os
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
+from app.api.catalogue import get_database_path, get_modification_categories
 from app.db.connection import open_connection
 from app.db.initialise import initialise_database
 from app.db.load_catalogue import CatalogueLoadError, add_catalogue_records, count_records
-from app.metaforge import ID_TABLES, ImportRefused, SnapshotError, dry_run, import_snapshot, main, read_snapshot
+from app.main import app
+from app.metaforge import (
+    ID_TABLES, ImportRefused, SnapshotError, dry_run, import_snapshot, main, read_modification_categories, read_snapshot,
+)
 from app.metaforge_images import audit_images
 from app.schemas.catalogue_file import BaseRating, CatalogueFile, Evidence, EvidenceReview, GameVersion, WeaponName
 from app.services.builds import evaluate_build
 from app.services.catalogue import get_weapon_detail, list_weapons
 from app.services.comparison import compare_builds
 from app.services.evidence import UNVERIFIED_SOURCES_DISAGREE, ScopeRequest, find_current_review_status
+from test_catalogue_api import send_request
 
 
 def fictional_weapon(slug="fictional-gadget", **changes):
@@ -433,21 +439,129 @@ class MetaForgeImportTests(unittest.TestCase):
         import_snapshot(self.path, self.database)
         connection = self.connect()
         request = ScopeRequest()
-        detail = get_weapon_detail(connection, 1, request)
+        categories = read_modification_categories(self.path)
+        detail = get_weapon_detail(connection, 1, request, categories)
         [option] = detail.attachments
         self.assertEqual((option.compatibility, option.selectable, option.name_verification),
                          ("community", True, "community"))
 
-        build = evaluate_build(connection, 1, [option.attachment_id], request)
+        build = evaluate_build(connection, 1, [option.attachment_id], request, categories)
         self.assertEqual(build.combination.status, "single_attachment_community")
         self.assertTrue(build.build_valid)
         self.assertTrue(all(not rating.available for rating in build.ratings))
         self.assertTrue(all(rating.value_source is None for rating in build.ratings))
 
+    def test_api_uses_provider_categories_and_checks_each_build_independently(self):
+        options = [
+            fictional_modification(self.weapon, "fictional-grip-a", name="Fictional shared name"),
+            fictional_modification(self.weapon, "fictional-grip-b"),
+            fictional_modification(self.weapon, "fictional-sight", subcategory="Sight", name="Fictional shared name"),
+        ]
+        self.write_snapshot([self.weapon, self.second], options)
+        import_snapshot(self.path, self.database)
+        original_database = self.database.read_bytes()
+
+        with patch.dict(os.environ, {"METAFORGE_SNAPSHOT_PATH": ""}), patch(
+            "app.api.catalogue.DEFAULT_METAFORGE_SNAPSHOT_PATH", self.path,
+        ), patch.dict(
+            app.dependency_overrides, {get_database_path: lambda: self.database},
+        ):
+            status, detail, _ = send_request("/catalogue/weapons/1")
+            self.assertEqual(status, 200, detail)
+            attachments = {item["category"]["provider_slug"]: item for item in detail["attachments"]}
+            first = attachments["fictional-grip-a"]
+            second = attachments["fictional-grip-b"]
+            sight = attachments["fictional-sight"]
+            self.assertEqual(first["name"], sight["name"])
+            self.assertEqual(first["category"]["name"], "Grip")
+            self.assertEqual(sight["category"]["name"], "Sight")
+            self.assertEqual(sight["category"]["verification"], "community")
+            self.assertEqual(sight["category"]["source_url"], "https://metaforge.app/api/gta-6/database")
+
+            def build(*items):
+                return {"weapon_id": 1, "attachment_ids": [item["attachment_id"] for item in items]}
+
+            status, rejected, _ = send_request("/builds/evaluate", method="POST", json_body=build(first, second))
+            self.assertEqual(status, 422, rejected)
+            self.assertIn("Grip category", rejected["detail"])
+            status, comparison, _ = send_request("/builds/compare", method="POST", json_body={
+                "build_a": build(first, sight), "build_b": build(second),
+            })
+            self.assertEqual(status, 200, comparison)
+            self.assertEqual(comparison["build_a"]["combination"]["status"], "combination_not_verified")
+            self.assertEqual(comparison["build_b"]["combination"]["status"], "single_attachment_community")
+            for side, expected in (("build_a", build(first, sight)), ("build_b", build(second))):
+                self.assertEqual(
+                    [item["attachment_id"] for item in comparison[side]["selected_attachments"]],
+                    expected["attachment_ids"],
+                )
+            status, rejected, _ = send_request("/builds/compare", method="POST", json_body={
+                "build_a": build(first), "build_b": build(first, second),
+            })
+            self.assertEqual(status, 422, rejected)
+            self.assertTrue(rejected["detail"].startswith("Build B: "))
+
+        self.assertEqual(self.database.read_bytes(), original_database)
+
+    def test_unavailable_or_ambiguous_metaforge_categories_do_not_allow_selection(self):
+        import_snapshot(self.path, self.database)
+        connection = self.connect()
+        request = ScopeRequest()
+        modification = fictional_modification(self.weapon)
+        for rows in ([], [modification, modification], [
+            {**modification, "subcategory": None},
+        ], [{**modification, "subcategory": "Other"}], [{**modification, "subcategory": "Colors"}]):
+            with self.subTest(rows=rows):
+                self.write_snapshot([self.weapon, self.second], rows)
+                categories = read_modification_categories(self.path)
+                detail = get_weapon_detail(connection, 1, request, categories)
+                [option] = detail.attachments
+                self.assertIsNone(option.category)
+                self.assertFalse(option.selectable)
+                self.assertEqual(option.compatibility, "community")
+                self.assertIn("category unavailable", option.selection_reason)
+
+        missing_path = self.path.with_name("missing.json")
+        with patch.dict(os.environ, {"METAFORGE_SNAPSHOT_PATH": ""}), patch(
+            "app.api.catalogue.DEFAULT_METAFORGE_SNAPSHOT_PATH", missing_path,
+        ), patch.dict(
+            app.dependency_overrides, {get_database_path: lambda: self.database},
+        ), self.assertLogs("app.api.catalogue", level="WARNING") as logs:
+            status, detail, _ = send_request("/catalogue/weapons/1")
+            self.assertEqual(status, 200, detail)
+            self.assertFalse(detail["attachments"][0]["selectable"])
+            status, body, _ = send_request("/builds/evaluate", method="POST", json_body={
+                "weapon_id": 1, "attachment_ids": [option.attachment_id],
+            })
+        self.assertEqual(status, 422, body)
+        self.assertIn("category unavailable", body["detail"])
+        self.assertIn(str(missing_path), logs.output[0])
+        self.assertIn("METAFORGE_SNAPSHOT_PATH", logs.output[0])
+
+    def test_snapshot_override_takes_precedence_over_the_default(self):
+        modification = fictional_modification(self.weapon)
+        self.write_snapshot([self.weapon], [modification])
+        default_path = self.path.with_name("default.json")
+        default_path.write_text("invalid json", encoding="utf-8")
+
+        with patch("app.api.catalogue.DEFAULT_METAFORGE_SNAPSHOT_PATH", default_path), patch.dict(
+            os.environ, {"METAFORGE_SNAPSHOT_PATH": str(self.path)},
+        ):
+            self.assertEqual(get_modification_categories(), {modification["slug"]: "Grip"})
+
+    def test_malformed_snapshot_still_returns_service_unavailable(self):
+        self.path.write_text("invalid json", encoding="utf-8")
+        with patch.dict(os.environ, {"METAFORGE_SNAPSHOT_PATH": str(self.path)}), self.assertLogs(
+            "app.api.catalogue", level="ERROR",
+        ):
+            status, body, _ = send_request("/catalogue/weapons/1")
+        self.assertEqual(status, 503, body)
+        self.assertIn("snapshot could not be loaded", body["detail"])
+
     def compare_imported(self, attachments=()):
         connection = self.connect()
         request = ScopeRequest()
-        first = evaluate_build(connection, 1, list(attachments), request)
+        first = evaluate_build(connection, 1, list(attachments), request, read_modification_categories(self.path))
         second = evaluate_build(connection, 2, [], request)
         comparison = compare_builds(connection, first, second, request)
         return {row.stat_name: row for row in comparison.stats}

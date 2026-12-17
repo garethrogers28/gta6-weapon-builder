@@ -299,10 +299,10 @@ evidence is currently verified.
 ## Attachments
 
 Only attachments recorded on their own, in a one-attachment set for the
-weapon, are listed. Attachments whose names are not verified for the request
-are left out. The list is in alphabetical order.
+weapon, are listed. A name must be verified or eligible as community
+information. The list is in alphabetical order.
 
-| `compatibility` | `selectable` | Meaning |
+| `compatibility` | Eligible by compatibility | Meaning |
 |---|---|---|
 | `confirmed` | `true` | Verified as compatible |
 | `community` | `true` | Reported compatible by MetaForge; not verified in game. No effects are applied when it is selected. |
@@ -311,6 +311,16 @@ are left out. The list is in alphabetical order.
 | `unknown` | `false` | No applicable verified claim, or the reason is `Compatibility reviewed; not established` |
 | `conflicting_evidence` | `false` | Verified sources disagree. The reason is one of the conflict reasons above. |
 
-Only `confirmed` and `community` attachments can be selected. A community
-finding other than `compatible` is not used, so the status stays `unknown`. The [builds API](builds-api.md)
-evaluates effects, checks combinations and compares builds.
+An imported MetaForge attachment also needs a category from the configured
+snapshot before `selectable` is `true`. `category` is either `null` or an
+object with `name`, `provider_slug`, `source_url`, and
+`verification: "community"`. `selection_reason` explains a category block
+separately from compatibility `reason`. A missing snapshot logs a warning
+and leaves imported options without a category unselectable. A snapshot
+that exists but is unreadable or structurally invalid returns `503` for
+weapon details and build requests. Legacy non-MetaForge options with no
+category keep their compatibility-based behavior.
+
+A community finding other than `compatible` is not used, so the status stays
+`unknown`. The [builds API](builds-api.md) checks category exclusivity before
+assessing exact-set compatibility or effects.

@@ -120,6 +120,8 @@ export default function App() {
       <main className="app-main" ref={main} tabIndex={-1}>
         {isComparing ? (
           <BuildComparison
+            initialCategoryId={categoryId}
+            categories={categories}
             versionId={versionId}
             platformId={platformId}
             scopeDescription={scopeDescription}

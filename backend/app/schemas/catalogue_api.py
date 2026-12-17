@@ -131,10 +131,19 @@ class MainImageField(BaseModel):
     reason: str | None
 
 
+class ModificationCategory(BaseModel):
+    name: str
+    provider_slug: str
+    source_url: str
+    verification: Literal["community"] = "community"
+
+
 class AttachmentOption(BaseModel):
     attachment_id: int
     name: str
     name_verification: Verification
+    category: ModificationCategory | None = None
+    selection_reason: str | None = None
     # "community" means only MetaForge reports that it fits. Such an
     # attachment can be selected, but no effects are applied for it.
     compatibility: Literal["confirmed", "community", "unverified", "unknown", "incompatible", "conflicting_evidence"]

@@ -49,12 +49,13 @@ function Attachments({ attachments }) {
       {attachments.map((attachment) => (
         <li key={attachment.attachment_id} className="attachments__item">
           <span className="attachments__name">{attachment.name}</span>
-          {!attachment.selectable && (
-            <span className="tag tag--warning">
-              {COMPATIBILITY_LABELS[attachment.compatibility] || attachment.compatibility}
-            </span>
+          {!['confirmed', 'community'].includes(attachment.compatibility) && (
+            <>
+              <span className="tag tag--warning">{COMPATIBILITY_LABELS[attachment.compatibility]}</span>
+              {attachment.reason && <span className="attachments__reason">{attachment.reason}</span>}
+            </>
           )}
-          {!attachment.selectable && attachment.reason && <span className="attachments__reason">{attachment.reason}</span>}
+          {attachment.selection_reason && <span className="attachments__reason">{attachment.selection_reason}</span>}
           <details className="rating-details">
             <summary>Sources</summary>
             <p className="small-print">{COMPATIBILITY_LABELS[attachment.compatibility]}</p>

@@ -8,8 +8,10 @@ say which; images and attachment effects are only ever verified.
 """
 
 import sqlite3
+from collections.abc import Mapping
 from dataclasses import dataclass
 
+from app.metaforge import SOURCE_URL, modification_slug
 from app.schemas.catalogue_api import (
     AttachmentOption,
     BaseRatingField,
@@ -19,6 +21,7 @@ from app.schemas.catalogue_api import (
     EvidenceSource,
     GameVersionResponse,
     MainImageField,
+    ModificationCategory,
     PlatformResponse,
     RatingValue,
     WeaponCategoryField,
@@ -197,7 +200,10 @@ def is_in_category(category: WeaponCategoryField, category_id: int) -> bool:
     return category.value.id == category_id
 
 
-def get_weapon_detail(connection: sqlite3.Connection, weapon_id: int, request: ScopeRequest) -> WeaponDetail | None:
+def get_weapon_detail(
+    connection: sqlite3.Connection, weapon_id: int, request: ScopeRequest,
+    modification_categories: Mapping[str, str] | None = None,
+) -> WeaponDetail | None:
     """Return one listed weapon, or None if it is unknown or not listed for the request."""
     row = connection.execute(
         "SELECT appearance_evidence_id, base_weapon_evidence_id FROM weapons WHERE id = ?",
@@ -218,7 +224,7 @@ def get_weapon_detail(connection: sqlite3.Connection, weapon_id: int, request: S
         base_weapon_evidence=[describe_evidence(load_evidence(connection, base_weapon_evidence_id))],
         base_ratings=resolve_base_ratings(connection, weapon_id, request),
         images=list_displayable_images(connection, weapon_id, request),
-        attachments=list_attachment_options(connection, weapon_id, request),
+        attachments=list_attachment_options(connection, weapon_id, request, modification_categories),
     )
 
 
@@ -550,7 +556,8 @@ def resolve_main_image(connection: sqlite3.Connection, weapon_id: int, request: 
 
 
 def list_attachment_options(
-    connection: sqlite3.Connection, weapon_id: int, request: ScopeRequest
+    connection: sqlite3.Connection, weapon_id: int, request: ScopeRequest,
+    modification_categories: Mapping[str, str] | None,
 ) -> list[AttachmentOption]:
     """Return the individual attachments recorded for a weapon, and whether each can be selected.
 
@@ -572,6 +579,7 @@ def list_attachment_options(
     ).fetchall()
 
     options = []
+    categories = modification_categories if modification_categories is not None else {}
     for attachment_set_id, attachment_id in single_attachment_sets:
         name, name_evidence_id = connection.execute(
             "SELECT name, evidence_id FROM attachments WHERE id = ?",
@@ -584,7 +592,7 @@ def list_attachment_options(
 
         options.append(
             describe_attachment_option(
-                connection, attachment_id, name, name_evidence, name_verification, attachment_set_id, request
+                connection, attachment_id, name, name_evidence, name_verification, attachment_set_id, request, categories
             )
         )
 
@@ -601,16 +609,30 @@ def describe_attachment_option(
     name_verification: Verification,
     attachment_set_id: int,
     request: ScopeRequest,
+    categories: Mapping[str, str],
 ) -> AttachmentOption:
     compatibility = resolve_set_compatibility(connection, attachment_set_id, request)
+    category = None
+    selection_reason = None
+    if name_evidence.source_type == "community_source" and name_evidence.source_url == SOURCE_URL:
+        slug = modification_slug(name_evidence.notes)
+        if slug is not None and request.version_id is None and request.platform_id is None:
+            label = categories.get(slug)
+            if label is not None:
+                category = ModificationCategory(name=label, provider_slug=slug, source_url=SOURCE_URL)
+        if category is None:
+            selection_reason = "Modification category unavailable from MetaForge."
+
     return AttachmentOption(
         attachment_id=attachment_id,
         name=name,
         name_verification=name_verification,
+        category=category,
+        selection_reason=selection_reason,
         compatibility=compatibility.status,
         # A community-reported attachment can be selected, so users can
         # explore it, but builds.py never applies effects for it.
-        selectable=compatibility.status in ("confirmed", "community"),
+        selectable=compatibility.status in ("confirmed", "community") and selection_reason is None,
         reason=compatibility.reason,
         name_evidence=[describe_evidence(name_evidence)],
         compatibility_evidence=describe_evidence_list(compatibility.evidence),
