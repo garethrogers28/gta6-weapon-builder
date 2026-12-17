@@ -1,5 +1,6 @@
 // The search box and the category, version and platform filters. The options
-// come from the API, so only verified categories, versions and platforms appear.
+// come from the API: verified versions and platforms, and categories that are
+// verified or community sourced.
 
 function FilterSelect({ id, label, anyLabel, value, onChange, options, getOptionLabel }) {
   let note = null;
@@ -8,7 +9,7 @@ function FilterSelect({ id, label, anyLabel, value, onChange, options, getOption
   } else if (options.status === 'error') {
     note = 'Could not be loaded';
   } else if (options.data.length === 0) {
-    note = 'None verified yet';
+    note = 'None recorded yet';
   }
   const items = options.status === 'success' ? options.data : [];
 

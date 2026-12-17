@@ -172,10 +172,18 @@ h3 {
 }
 
 .app-footer {
-  padding-block: var(--space-6);
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-4);
+  padding-block: var(--space-4);
   border-top: 1px solid var(--colour-border);
   color: var(--colour-text-muted);
   font-size: 0.85rem;
+}
+
+.app-footer p {
+  margin: 0;
 }
 
 /* Buttons and form fields */
@@ -339,6 +347,51 @@ h3 {
 
 .tag--muted {
   color: var(--colour-text-muted);
+}
+
+.tag--community {
+  color: var(--colour-accent-secondary);
+  border-style: dashed;
+}
+
+/* Verification badges: subtle, and worded so they never rely on colour alone */
+
+.badge {
+  display: inline-block;
+  width: fit-content;
+  margin: 0;
+  padding: 0 var(--space-2);
+  border: 1px solid currentColor;
+  border-radius: 0.35rem;
+  font-size: 0.7rem;
+  font-style: normal;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  line-height: 1.6;
+  vertical-align: middle;
+  max-width: 100%;
+}
+
+/* Most badges sit in flex layouts with a gap; this one follows inline text. */
+.ratings__result .badge {
+  margin-left: var(--space-2);
+}
+
+.badge--verified {
+  color: var(--colour-confirmed);
+}
+
+.badge--community {
+  color: var(--colour-accent-secondary);
+  border-style: dashed;
+}
+
+.combination--community {
+  border-left-color: var(--colour-accent-secondary);
+}
+
+.combination--community .combination__label {
+  color: var(--colour-accent-secondary);
 }
 
 /* Weapon grid */

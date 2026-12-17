@@ -128,7 +128,10 @@ export default function App() {
           <>
             <div className="page-intro">
               <h2>Weapon catalogue</h2>
-              <p>Browse weapons and attachments backed by verified evidence.</p>
+              <p>
+                Browse weapons and attachments. Each fact is labelled as verified in-game or community sourced from
+                MetaForge. Community data has no known game version or platform, so it is hidden when you choose one.
+              </p>
             </div>
             <CatalogueFilters
               searchText={searchText}
@@ -173,7 +176,8 @@ export default function App() {
       </main>
 
       <footer className="app-footer">
-        <p>A fan-made tool. Not affiliated with or endorsed by Rockstar Games.</p>
+        <p>Game data provided by <a href="https://metaforge.app">MetaForge</a></p>
+        <p>A fan-made tool. Not affiliated with or endorsed by MetaForge or Rockstar Games.</p>
       </footer>
     </div>
   );

@@ -34,6 +34,9 @@ def compare_stat(connection: sqlite3.Connection, row: StatComparison, request: S
         if rating is None or not rating.available or rating.value is None:
             row.reason = f"Build {side}: {rating.reason if rating else 'Stat not recorded'}"
             return
+        if rating.verification != "verified":
+            row.reason = f"Build {side}'s rating is community sourced, so it is not compared numerically."
+            return
         value = rating.value
         if value.presentation != "value" or value.numeric_value is None or not value.numbers_and_scales_agree:
             row.reason = f"Build {side} has no agreed numerical rating."

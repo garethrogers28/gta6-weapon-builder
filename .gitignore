@@ -10,6 +10,10 @@ __pycache__/
 *.db-wal
 *.db-shm
 
+# Downloaded provider snapshots
+/backend/provider-cache/
+metaforge-*.json
+
 # Node and Vite
 node_modules/
 dist/

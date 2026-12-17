@@ -1,11 +1,12 @@
 import { getWeapon } from '../../api/catalogueClient.js';
 import { useApiData } from '../../api/useApiData.js';
-import { COMPATIBILITY_LABELS } from './compatibilityLabels.js';
+import { COMPATIBILITY_LABELS, COMPATIBILITY_TONES } from './compatibilityLabels.js';
 import EvidenceSources from './EvidenceSources.jsx';
 import RatingValue from './RatingValue.jsx';
 import RequestError from './RequestError.jsx';
 import StatusMessage from './StatusMessage.jsx';
 import UnavailableNotice from './UnavailableNotice.jsx';
+import VerificationBadge from './VerificationBadge.jsx';
 import WeaponImage from './WeaponImage.jsx';
 
 function ImageCredit({ image }) {
@@ -32,7 +33,7 @@ function ImageSources({ image }) {
 
 function BaseRatings({ ratings }) {
   if (ratings.length === 0) {
-    return <p className="muted">No verified stats are recorded for this weapon.</p>;
+    return <p className="muted">No stats are recorded for this weapon.</p>;
   }
 
   return (
@@ -42,6 +43,7 @@ function BaseRatings({ ratings }) {
           <span className="ratings__name">{rating.stat_name}</span>
           <span className="ratings__result">
             {rating.available ? <RatingValue value={rating.value} /> : <UnavailableNotice reason={rating.reason} />}
+            <VerificationBadge verification={rating.verification} />
           </span>
           <EvidenceSources sources={rating.evidence} />
         </li>
@@ -52,7 +54,7 @@ function BaseRatings({ ratings }) {
 
 function Attachments({ attachments }) {
   if (attachments.length === 0) {
-    return <p className="muted">No verified attachments are recorded for this weapon.</p>;
+    return <p className="muted">No attachments are recorded for this weapon.</p>;
   }
 
   return (
@@ -60,7 +62,7 @@ function Attachments({ attachments }) {
       {attachments.map((attachment) => (
         <li key={attachment.attachment_id} className="attachments__item">
           <span className="attachments__name">{attachment.name}</span>
-          <span className={`tag tag--${attachment.selectable ? 'confirmed' : 'muted'}`}>
+          <span className={`tag tag--${COMPATIBILITY_TONES[attachment.compatibility] || 'muted'}`}>
             {COMPATIBILITY_LABELS[attachment.compatibility] || attachment.compatibility}
           </span>
           {attachment.reason && <span className="attachments__reason">{attachment.reason}</span>}
@@ -84,10 +86,12 @@ function WeaponDetailContent({ weapon, scopeDescription, onCustomise }) {
         <h2 className="weapon-detail__name">
           {name.available ? name.value : <UnavailableNotice field="Name" reason={name.reason} />}
         </h2>
+        <VerificationBadge verification={name.verification} />
         <EvidenceSources sources={name.evidence} label="Name sources" />
         <p className="weapon-detail__category">
           <span className="field-label">Category</span>
           {category.available ? category.value.name : <UnavailableNotice reason={category.reason} />}
+          <VerificationBadge verification={category.verification} />
         </p>
         <EvidenceSources sources={category.evidence} label="Category sources" />
         <button type="button" className="button weapon-detail__customise" onClick={onCustomise}>
@@ -107,9 +111,10 @@ function WeaponDetailContent({ weapon, scopeDescription, onCustomise }) {
 
         <section className="panel" aria-labelledby="weapon-confirmed-heading">
           <h3 id="weapon-confirmed-heading">Why this weapon is listed</h3>
+          <VerificationBadge verification={weapon.verification} />
           <p className="muted">
-            A weapon is listed only when verified evidence shows it appears in GTA 6 and is a base weapon rather
-            than a variant.
+            A weapon is listed when evidence shows it appears in GTA 6 and is a base weapon rather than a variant.
+            That evidence is either verified in game or reported by MetaForge, a community source.
           </p>
           <EvidenceSources sources={weapon.appearance_evidence} label="Appears in GTA 6" />
           <EvidenceSources sources={weapon.base_weapon_evidence} label="Is a base weapon" />
@@ -118,13 +123,16 @@ function WeaponDetailContent({ weapon, scopeDescription, onCustomise }) {
 
       <section className="panel" aria-labelledby="weapon-stats-heading">
         <h3 id="weapon-stats-heading">Base stats</h3>
-        <p className="muted">Values are shown exactly as the game displays them.</p>
+        <p className="muted">
+          Values are shown as recorded. Community-sourced values are displayed only, and never used in
+          calculations or comparisons.
+        </p>
         <BaseRatings ratings={weapon.base_ratings} />
       </section>
 
       <section className="panel" aria-labelledby="weapon-attachments-heading">
         <h3 id="weapon-attachments-heading">Attachments</h3>
-        <p className="muted">Attachments confirmed as compatible can be selected in the builder.</p>
+        <p className="muted">Attachments confirmed or community-reported as compatible can be selected in the builder.</p>
         <Attachments attachments={weapon.attachments} />
       </section>
 

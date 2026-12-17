@@ -8,7 +8,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from app.schemas.catalogue_api import AttachmentOption, BaseRatingField, EvidenceSource, RatingValue
+from app.schemas.catalogue_api import AttachmentOption, BaseRatingField, EvidenceSource, RatingValue, Verification
 
 # A limit on the request size, not a claim about the game. It stops an
 # unreasonably large request from being processed.
@@ -54,6 +54,7 @@ class CombinationStatus(BaseModel):
     status: Literal[
         "no_attachments",
         "single_attachment",
+        "single_attachment_community",
         "combination_verified",
         "combination_not_verified",
         "combination_not_possible",
@@ -88,6 +89,9 @@ class EvaluatedRating(BaseModel):
     base_rating: BaseRatingField
     available: bool
     value: RatingValue | None
+    # "community" only for a community-sourced base rating with no
+    # attachments selected. Community ratings are never compared numerically.
+    verification: Verification | None
     # How the value was obtained:
     #   base_rating           - no attachments, or a verified "unchanged" effect
     #   recorded_final_rating - the rating the game displays with the set fitted

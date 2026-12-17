@@ -22,7 +22,7 @@ User builds are not stored. The two builds exist only in React memory while the 
 - **Every fact has its own evidence record.** Verifying a weapon does not verify its name, category, ratings, images, compatibility or attachment effects. Each is a separate fact with separate evidence.
 - **Nothing is invented.** Statistics, attachments, effects and categories come only from GTA 6 evidence. GTA 5 information is never assumed to apply.
 - **Missing information is never zero or unchanged.** It is shown as **Data unavailable**, with the reason.
-- **Unverified information is never presented as confirmed GTA 6 information.** A value is shown as a GTA 6 fact only when its evidence is currently verified for the requested game version and platform.
+- **Unverified information is never presented as confirmed GTA 6 information.** A value is shown as a verified GTA 6 fact only when its evidence is currently verified for the requested game version and platform. Approved community information from MetaForge may be shown, but always labelled as community sourced (see [Community-sourced information](#community-sourced-information)).
 - **Rows are only ever added.** Corrections and later reviews are new rows, so the original claim and its full review history are kept. The one exception is `weapon_images.is_main`, a display preference that can be updated (see [Main image designation](#main-image-designation)).
 
 ## Tables
@@ -180,6 +180,8 @@ Rules that apply across these columns:
 | `verified` | The fact | |
 | `rejected` | Not used | |
 
+Unreviewed and inconclusive MetaForge evidence is the one exception to "Unverified": it can be shown labelled as community sourced, as described in [Community-sourced information](#community-sourced-information).
+
 ### Audit trail
 
 For every claim, the database keeps three things:
@@ -269,6 +271,37 @@ A reviewer then re-checks the sources:
 | A was too broad | A `rejected` review of A's evidence, with `decision_evidence_id` pointing to B's evidence. If A's source covers particular versions, new claims scoped to those versions are added and reviewed separately. | A's claim and earlier review | B applies to version V. Versions with no remaining evidence show Data unavailable. |
 | Can't be settled | An `inconclusive` review of each claim, with notes. Each review's `decision_evidence_id` points to the other claim's evidence. | Both claims and their earlier reviews | Neither claim is currently verified, so the field stays Data unavailable. |
 
+## Community-sourced information
+
+The project owner approved this policy in Milestone 11. Information has one of three display states:
+
+| State | Shown as | When |
+|---|---|---|
+| Verified in-game | The value, with a "Verified in-game" badge | Its evidence is currently verified for the request, following the rules above. |
+| Community sourced — MetaForge | The value, with a "Community sourced — MetaForge" badge and its MetaForge source | No verified claim applies, and an approved MetaForge claim does. |
+| Data unavailable | **Data unavailable**, with the reason | Neither of the above. |
+
+**Which claims count as community sourced:** `community_source` evidence whose `source_url` starts with `https://metaforge.app/`, and whose current review is either missing or `inconclusive`. Other community sources still need a `verified` review. Community claims are never marked as verified; a `verified` review must come from a person checking the game or an official source.
+
+**Precedence:**
+
+- Verified evidence for the request always takes precedence. This includes verified evidence that makes the value unavailable, for example through a conflict. Community information never fills that gap.
+- Evidence with a current `rejected` review is never shown.
+- If any other unrejected, unverified claim for the same thing records a different value, the field shows **Data unavailable** with the reason "Unverified sources disagree", and every disagreeing source is listed. Neither source silently wins.
+- Version and platform filtering is unchanged. MetaForge does not state versions or platforms, so imported claims have `unknown` scope and are hidden when a version or platform is requested.
+- A fact that depends on several others, such as a weapon's listing, which needs both appearance and base-weapon evidence, is only as strong as the weakest of them.
+
+**What community information can do:** list a weapon, and show its name, category, base ratings, stat labels and attachments. An attachment that only MetaForge reports as compatible on its own can be selected and is labelled "Community-reported compatible".
+
+**What it cannot do:**
+
+- Community ratings are displayed as text only. They carry no number or scale and are labelled "Scale not verified".
+- They are never used in calculations, as an unchanged rating, or in numerical comparisons and winners.
+- Selecting a community-reported attachment shows every rating as **Data unavailable**, because no effect is applied.
+- A combination of two or more attachments that only MetaForge reports remains "Combination not verified".
+- Only a community finding of `compatible` is used. Any other community finding leaves the set's status unknown.
+- Images, image permissions, rating scales, better directions and calculation methods still need verified evidence.
+
 ## Ratings and displayed values
 
 ### Base ratings
@@ -348,7 +381,7 @@ When the final rating cannot be calculated, it shows **Data unavailable** with t
 
 | Action | Allowed when |
 |---|---|
-| **Display** | The value's evidence is currently verified for the requested version and platform. The value appears exactly as the game shows it, or as "Shown as a bar in game". If the scale is not verified, it is labelled "Scale not verified". Otherwise, **Data unavailable** is shown with the reason. |
+| **Display** | The value's evidence is currently verified for the requested version and platform, or it is approved community information shown with its label. The value appears exactly as the game shows it, or as "Shown as a bar in game". If the scale is not verified, it is labelled "Scale not verified". Otherwise, **Data unavailable** is shown with the reason. |
 | **Numerical difference** | Both values have a `numeric_value` and use the **same** scale record, and that scale is currently verified for the requested version and platform. A displayed change also needs a verified calculation method. The difference is labelled as calculated and never stored. |
 | **Comparison winner** | A numerical difference is allowed, and the scale's better direction is verified. Equal values are shown as "No difference". |
 
@@ -446,6 +479,7 @@ The [catalogue API](catalogue-api.md) and [builds API](builds-api.md) share evid
 - **Incompatible combinations:** combinations the evidence shows do not work are blocked, not just labelled.
 - **Permission evidence:** must link to a public URL. Private permission is not supported in the first version.
 - **Comparison direction:** a scale's better direction needs its own evidence.
+- **Community information (Milestone 11):** labelled MetaForge claims may be displayed without verification, but never as verified, and never in calculations or comparisons.
 
 ## Implementation notes
 

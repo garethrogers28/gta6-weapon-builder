@@ -21,6 +21,7 @@ from app.api.catalogue import get_database_path
 from app.db.initialise import initialise_database
 from app.db.load_catalogue import load_catalogue
 from app.main import app
+from app.services.catalogue import CATEGORY_NAME_NOT_VERIFIED
 from app.services.evidence import (
     BROADER_CLAIM_DISPUTED,
     CONFLICTING_EVIDENCE,
@@ -403,7 +404,8 @@ class WeaponAdmissionTests(CatalogueApiTestCase):
 
         self.assertEqual(summary["id"], weapon_id)
         self.assertEqual(
-            summary["name"], {"available": False, "value": None, "reason": NO_EVIDENCE, "evidence": []}
+            summary["name"],
+            {"available": False, "value": None, "verification": None, "reason": NO_EVIDENCE, "evidence": []},
         )
         self.assertEqual(summary["category"]["reason"], NO_EVIDENCE)
         self.assertEqual(summary["main_image"], {"available": False, "value": None, "reason": "No main image recorded"})
@@ -594,7 +596,7 @@ class CategoryAndRatingTests(CatalogueApiTestCase):
 
         category = self.get_weapon(weapon_id)["category"]
         self.assertFalse(category["available"])
-        self.assertEqual(category["reason"], "Category name not verified for the requested version or platform")
+        self.assertEqual(category["reason"], CATEGORY_NAME_NOT_VERIFIED)
 
     def test_ratings_are_displayed_exactly_and_scales_are_labelled(self):
         weapon_id = self.catalogue.weapon()

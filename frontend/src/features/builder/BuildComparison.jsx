@@ -103,7 +103,7 @@ function ComparisonRatings({ comparison }) {
       {!comparison_valid && <StatusMessage tone="error" title="Cannot compare incompatible builds">
         <p>Change the highlighted combination to continue.</p>
       </StatusMessage>}
-      {!stats.length && <StatusMessage title="No verified stats available" />}
+      {!stats.length && <StatusMessage title="No stats available" />}
       {stats.length > 0 && (
         <div className="compare-stat compare-stat--head" aria-hidden="true">
           <span>Build A</span><span>Statistic</span><span>Build B</span>
@@ -174,7 +174,7 @@ export default function BuildComparison({ versionId, platformId, scopeDescriptio
           <BuildPicker side="A" weapons={weapons.data} build={a} scope={scope} onChange={setA} combination={combinationA} />
           <BuildPicker side="B" weapons={weapons.data} build={b} scope={scope} onChange={setB} combination={combinationB} />
         </div>
-      ) : <StatusMessage title="No verified weapons available for this selection" />)}
+      ) : <StatusMessage title="No weapons available for this selection" />)}
       {result.status === 'loading' && <StatusMessage title={a && b ? 'Comparing builds…' : 'Checking build…'} />}
       {result.status === 'error' && <RequestError error={result.error} onRetry={result.retry} />}
       {comparison && <ComparisonRatings comparison={comparison} />}

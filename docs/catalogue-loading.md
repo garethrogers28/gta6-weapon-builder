@@ -137,13 +137,18 @@ The whole database is checked, not just the new records, so a new record cannot 
 
 ## How genuine catalogue information will be loaded
 
-No genuine GTA 6 information has been loaded yet. When it is, the process will be:
+There are two routes into the catalogue. Both add records through this loader's rules.
+
+- **MetaForge community information** is added with `python -m app.metaforge --import` (see the README). Its records have unreviewed `community_source` evidence and are shown labelled "Community sourced — MetaForge", never as verified.
+- **Independently verified information** is added with a JSON file, as below.
+
+For a JSON file, the process is:
 
 1. **Find a source** for one fact, such as a weapon's name, and record it as an evidence record. Record its source type, URL, scope and where in the source the fact appears.
 2. **Add the fact** in the same file, linked to that evidence record. Every fact gets its own evidence record, even when several facts come from the same source.
-3. **Review the evidence** and add an `evidence_reviews` entry with the date it was checked: `verified`, `inconclusive` (with the reason) or `rejected` (with the reason). Facts without a verified review are never shown as confirmed.
+3. **Review the evidence** and add an `evidence_reviews` entry with the date it was checked: `verified`, `inconclusive` (with the reason) or `rejected` (with the reason). Facts without a verified review are never shown as verified; only MetaForge claims can be shown, as community information.
 4. **Load the file**, fix any reported problems and load it again. Nothing is added until the whole file passes.
-5. **Later corrections** are new files. A wrong fact stays in the database alongside a new `rejected` review, and the corrected fact is added as a new record with its own evidence.
+5. **Later corrections** are new files. A wrong fact stays in the database alongside a new `rejected` review, and the corrected fact is added as a new record with its own evidence. A verified claim for the same weapon and stat takes precedence over the MetaForge claim. A `rejected` review of a MetaForge claim hides it.
 
 Information is only recorded when a source shows it. Nothing is estimated, converted from rating bars or copied from GTA 5.
 

@@ -1,23 +1,29 @@
 import { useState } from 'react';
 import { evaluateBuild, getWeapon } from '../../api/catalogueClient.js';
 import { useApiData } from '../../api/useApiData.js';
-import { COMPATIBILITY_LABELS } from '../catalogue/compatibilityLabels.js';
+import { COMPATIBILITY_LABELS, COMPATIBILITY_TONES } from '../catalogue/compatibilityLabels.js';
 import EvidenceSources from '../catalogue/EvidenceSources.jsx';
 import RatingValue from '../catalogue/RatingValue.jsx';
 import RequestError from '../catalogue/RequestError.jsx';
 import StatusMessage from '../catalogue/StatusMessage.jsx';
 import UnavailableNotice from '../catalogue/UnavailableNotice.jsx';
+import VerificationBadge from '../catalogue/VerificationBadge.jsx';
 
 // How each combination status from the API is styled, and what it means for
 // the user. The backend decides the status; this only presents it.
 const COMBINATION_DISPLAY = {
   no_attachments: { tone: 'neutral', explanation: 'Showing the base stats. Select attachments to see their effect.' },
   single_attachment: { tone: 'confirmed', explanation: 'This attachment is confirmed compatible with this weapon.' },
+  single_attachment_community: {
+    tone: 'community',
+    explanation:
+      'MetaForge, a community source, reports that this attachment fits. Its effects are not recorded, so the build ratings are unavailable.',
+  },
   combination_verified: { tone: 'confirmed', explanation: 'Evidence confirms this exact combination works in game.' },
   combination_not_verified: {
     tone: 'warning',
     explanation:
-      'Each attachment is confirmed individually, but this exact combination is not. You can explore it, but its stats are unavailable, because individual effects are never combined.',
+      'These attachments fit individually, but this exact combination is not verified. You can explore it, but its stats are unavailable, because individual effects are never combined.',
   },
   combination_not_possible: {
     tone: 'error',
@@ -40,7 +46,7 @@ function describeValueSource(rating) {
 
 export function AttachmentPicker({ attachments, selectedIds, onToggle, onReset }) {
   if (attachments.length === 0) {
-    return <p className="muted">No verified attachments are recorded for this weapon.</p>;
+    return <p className="muted">No attachments are recorded for this weapon.</p>;
   }
 
   return (
@@ -57,7 +63,7 @@ export function AttachmentPicker({ attachments, selectedIds, onToggle, onReset }
               />
               <span className="attachments__name">{attachment.name}</span>
             </label>
-            <span className={`tag tag--${attachment.selectable ? 'confirmed' : 'muted'}`}>
+            <span className={`tag tag--${COMPATIBILITY_TONES[attachment.compatibility] || 'muted'}`}>
               {COMPATIBILITY_LABELS[attachment.compatibility] || attachment.compatibility}
             </span>
             {attachment.reason && <span className="attachments__reason">{attachment.reason}</span>}
@@ -108,6 +114,7 @@ export function EvaluatedValue({ rating }) {
   return (
     <>
       {rating.available ? <RatingValue value={rating.value} showScale={false} /> : <UnavailableNotice reason={rating.reason} />}
+      <VerificationBadge verification={rating.verification} />
       {valueSource && <span className="build-ratings__source">{valueSource}</span>}
       {rating.displayed_change && <DisplayedChange change={rating.displayed_change} />}
     </>
@@ -133,7 +140,7 @@ export function RatingDetails({ rating, includeBase = Boolean(rating.effect_kind
 
 function EvaluatedRatings({ ratings, hasAttachments }) {
   if (ratings.length === 0) {
-    return <p className="muted">No verified stats are recorded for this weapon.</p>;
+    return <p className="muted">No stats are recorded for this weapon.</p>;
   }
 
   return (
@@ -148,6 +155,7 @@ function EvaluatedRatings({ ratings, hasAttachments }) {
             ) : (
               <UnavailableNotice reason={rating.base_rating.reason} />
             )}
+            <VerificationBadge verification={rating.base_rating.verification} />
           </div>
           {hasAttachments && (
             <div className="build-ratings__column">
@@ -214,7 +222,9 @@ function BuildWorkspace({ weapon, versionId, platformId, scopeDescription }) {
       <div className="builder__layout">
         <section className="panel" aria-labelledby="builder-attachments-heading">
           <h3 id="builder-attachments-heading">Attachments</h3>
-          <p className="muted">Only attachments confirmed as compatible with this weapon can be selected.</p>
+          <p className="muted">
+            Confirmed and community-reported attachments can be selected. Effects are applied only from verified evidence.
+          </p>
           <AttachmentPicker
             attachments={weapon.attachments}
             selectedIds={selectedIds}
@@ -225,7 +235,7 @@ function BuildWorkspace({ weapon, versionId, platformId, scopeDescription }) {
 
         <section className="panel" aria-labelledby="builder-stats-heading">
           <h3 id="builder-stats-heading">Build ratings</h3>
-          <p className="muted">Recorded values and verified calculations. Nothing is estimated.</p>
+          <p className="muted">Recorded values and verified calculations. Nothing is estimated or combined.</p>
           <BuildResult evaluation={evaluation} />
         </section>
       </div>

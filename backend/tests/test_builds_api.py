@@ -140,7 +140,7 @@ class InvalidBuildRequestTests(BuildTestCase):
 
     def test_rejects_attachments_that_cannot_be_selected(self):
         cases = {
-            "unknown attachment": (999, "is not a verified individual attachment"),
+            "unknown attachment": (999, "is not a listed individual attachment"),
             "unverified compatibility": (self.unverified_id, "its compatibility is unverified"),
             "incompatible": (self.incompatible_id, "its compatibility is incompatible"),
         }

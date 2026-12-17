@@ -1,0 +1,429 @@
+"""MetaForge dry-run and import tests using fictional provider rows and disposable databases."""
+
+import contextlib
+import io
+import json
+import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
+
+from app.db.connection import open_connection
+from app.db.initialise import initialise_database
+from app.db.load_catalogue import CatalogueLoadError, add_catalogue_records, count_records
+from app.metaforge import ID_TABLES, ImportRefused, SnapshotError, dry_run, import_snapshot, main, read_snapshot
+from app.schemas.catalogue_file import BaseRating, CatalogueFile, Evidence, EvidenceReview, GameVersion, WeaponName
+from app.services.builds import evaluate_build
+from app.services.catalogue import get_weapon_detail, list_weapons
+from app.services.comparison import compare_builds
+from app.services.evidence import UNVERIFIED_SOURCES_DISAGREE, ScopeRequest, find_current_review_status
+
+
+def fictional_weapon(slug="fictional-gadget", **changes):
+    return {
+        "slug": slug, "name": f"Fictional {slug}", "tab": "Fictional weapon tab",
+        "is_unique_variant": False, "subcategory": "Pistols",
+        "stats": {"accuracy": 0, "damage": 1.25, "handling": 2, "range": 3, "magazine": 4, "fire_rate": None},
+        "icon": "fictional/art.webp",
+        **changes,
+    }
+
+
+def reference(weapon):
+    return {key: weapon[key] for key in ("slug", "name", "tab")}
+
+
+def fictional_modification(weapon, slug="fictional-part", **changes):
+    return {
+        "slug": slug, "name": "Fictional part", "tab": "Fictional part tab",
+        "subcategory": "Grip", "compatible_weapons": [reference(weapon)],
+        "weapon_prices": [{"weapon": weapon["name"], "included": False, "price": None, "effect": "+1 Fiction"}],
+        **changes,
+    }
+
+
+class MetaForgeTests(unittest.TestCase):
+    def setUp(self):
+        directory = TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.path = Path(directory.name) / "snapshot.json"
+
+    def write_snapshot(self, weapons, modifications=(), **extras):
+        self.path.write_text(json.dumps({
+            "weapons": weapons, "weapon-modifications": list(modifications), **extras,
+        }), encoding="utf-8-sig")
+
+    def test_stages_unreviewed_claims_and_preserves_provider_provenance(self):
+        weapon = fictional_weapon()
+        self.write_snapshot([weapon], [fictional_modification(weapon)])
+        report = dry_run(self.path)
+        catalogue = report.catalogue
+        self.assertEqual(report.rejected, [])
+        self.assertEqual([name.name for name in catalogue.weapon_names], [weapon["name"]])
+        self.assertEqual(len(catalogue.attachment_compatibility), 1)
+        self.assertEqual(catalogue.evidence_reviews, [])
+        self.assertEqual(catalogue.attachment_effects, [])
+        self.assertEqual(catalogue.weapon_images, [])
+        for evidence in catalogue.evidence:
+            self.assertEqual(evidence.source_type, "community_source")
+            self.assertEqual(evidence.source_url, "https://metaforge.app/api/gta-6/database")
+            self.assertEqual((evidence.version_scope, evidence.platform_scope), ("unknown", "unknown"))
+        compatibility = catalogue.attachment_compatibility[0]
+        notes = catalogue.evidence[compatibility.evidence_id - 1].notes or ""
+        self.assertIn("weapon-modifications/fictional-part -> weapons/fictional-gadget", notes)
+
+        self.assertEqual(
+            [(rating.display_value, rating.numeric_value, rating.scale_id) for rating in catalogue.base_ratings],
+            [("1.25", "1.25", None), ("0", "0", None), ("2", "2", None), ("3", "3", None), ("4", "4", None)],
+        )
+
+        database = self.path.with_name("isolated.db")
+        initialise_database(database)
+        with contextlib.closing(open_connection(database)) as connection:
+            add_catalogue_records(connection, catalogue)
+            [summary] = list_weapons(connection, ScopeRequest())
+            self.assertEqual(summary.verification, "community")
+            self.assertEqual((summary.name.value, summary.name.verification), (weapon["name"], "community"))
+            self.assertEqual(summary.name.evidence[0].source_name, "MetaForge")
+            self.assertIsNone(summary.name.evidence[0].current_review)
+            self.assertEqual(summary.category.verification, "community")
+
+    def test_excludes_stock_per_weapon_and_withholds_other_categories(self):
+        weapon = fictional_weapon()
+        second = fictional_weapon("fictional-second")
+        excluded = fictional_weapon("fictional-launcher", subcategory="Launchers")
+        variant = fictional_weapon("fictional-variant", is_unique_variant=True)
+        shared = fictional_modification(weapon)
+        shared["compatible_weapons"].append(reference(second))
+        shared["weapon_prices"].append({"weapon": second["name"], "included": True})
+        self.write_snapshot([weapon, second, excluded, variant], [
+            shared,
+            fictional_modification(weapon, "fictional-paint", subcategory="Colors", weapon_prices=None),
+            fictional_modification(weapon, "fictional-unknown", subcategory="Other"),
+            fictional_modification(excluded, "fictional-launcher-part"),
+        ])
+        report = dry_run(self.path)
+        self.assertEqual(report.rejected, [])
+        self.assertEqual(report.counts["included part links excluded"], 1)
+        self.assertEqual(report.counts["cosmetic modifications excluded"], 1)
+        self.assertEqual(report.counts["modifications without an eligible gun"], 1)
+        self.assertEqual(report.manual_review, ["fictional-unknown on fictional-gadget"])
+        self.assertEqual(len(report.catalogue.attachments), 1)
+        [attachment_set] = report.catalogue.attachment_sets
+        self.assertEqual(attachment_set.weapon_id, report.catalogue.weapon_names[0].weapon_id)
+
+    def test_reports_missing_and_unsupported_values_and_repeats_without_duplicates(self):
+        weapon = fictional_weapon(icon=None, ballistics={"fictional_value": 15})
+        part = fictional_modification(weapon, weapon_prices=[{"weapon": weapon["name"], "included": False}])
+        self.write_snapshot([weapon], [part], game={"patches": ["fictional version"]})
+        first = dry_run(self.path)
+        self.assertEqual(first, dry_run(self.path))
+        self.assertEqual(first.counts["provider rating values"], 5)
+        self.assertEqual(first.missing, {
+            "weapons.stats.fire_rate": 1, "weapons.icon": 1,
+            "optional link effect text": 1, "optional link price": 1,
+        })
+        self.assertEqual(first.unsupported, {"top level": {"game"}, "weapons": {"ballistics"}})
+
+    def test_rejects_missing_wrong_type_and_unknown_weapon_fields_without_rejecting_good_rows(self):
+        bad_weapon = fictional_weapon("fictional-bad")
+        del bad_weapon["is_unique_variant"]
+        bad_weapon["stats"]["accuracy"] = "1.25"
+        del bad_weapon["stats"]["fire_rate"]
+        unexpected = fictional_weapon("fictional-unexpected", subcategory="Fictional unseen category")
+        self.write_snapshot([bad_weapon, unexpected, fictional_weapon()])
+        report = dry_run(self.path)
+        self.assertEqual(len(report.rejected), 2)
+        for field in ("is_unique_variant", "stats.accuracy", "stats.fire_rate"):
+            self.assertIn(field, report.rejected[0])
+        self.assertIn("unexpected base gun subcategory", report.rejected[1])
+        self.assertEqual(len(report.catalogue.weapons), 1)
+
+    def test_rejects_all_copies_of_duplicate_ids_and_links_to_duplicate_weapons(self):
+        weapon = fictional_weapon()
+        other = fictional_weapon("fictional-other")
+        part = fictional_modification(other)
+        self.write_snapshot([weapon, weapon, other], [
+            part, {**part, "name": "Conflicting fictional part"}, fictional_modification(weapon, "fictional-orphan"),
+        ])
+        report = dry_run(self.path)
+        self.assertEqual(report.counts["weapons duplicate slug groups"], 1)
+        self.assertEqual(report.counts["weapon-modifications duplicate slug groups"], 1)
+        self.assertEqual(len(report.rejected), 5)
+        self.assertIn("missing, rejected or does not match", report.rejected[-1])
+        self.assertEqual(len(report.catalogue.weapons), 1)
+        self.assertEqual(report.catalogue.attachments, [])
+
+    def test_rejects_malformed_links_and_does_not_assume_inclusion(self):
+        weapon = fictional_weapon()
+        self.write_snapshot([weapon], [
+            fictional_modification(weapon, "fictional-missing-prices", weapon_prices=None),
+            fictional_modification(weapon, "fictional-duplicate", compatible_weapons=[reference(weapon)] * 2),
+            fictional_modification(weapon, "fictional-missing-included", weapon_prices=[{"weapon": weapon["name"]}]),
+            fictional_modification(weapon, "fictional-name-mismatch",
+                                   compatible_weapons=[{**reference(weapon), "name": "Fictional mismatch"}]),
+        ])
+        report = dry_run(self.path)
+        problems = "\n".join(report.rejected)
+        self.assertEqual(len(report.rejected), 4)
+        self.assertIn("exactly one weapon_prices row", problems)
+        self.assertIn("duplicate compatible weapon", problems)
+        self.assertIn("weapon_prices[0].included", problems)
+        self.assertIn("does not match name/tab", problems)
+        self.assertEqual(report.catalogue.attachment_compatibility, [])
+
+    def test_reports_bad_json_wrong_shape_and_read_errors(self):
+        for text, expected_problem in [
+            ('{"weapons": [', "Could not read the snapshot"),
+            ('{"weapons": {}, "other": []}', "weapon-modifications"),
+            ('{"weapons": [], "weapons": []}', "duplicate JSON key"),
+            ('{"weapons": [NaN]}', "not a finite JSON number"),
+        ]:
+            with self.subTest(text=text):
+                self.path.write_text(text, encoding="utf-8")
+                with self.assertRaisesRegex(SnapshotError, expected_problem):
+                    read_snapshot(self.path)
+        with self.assertRaisesRegex(SnapshotError, "missing.json"):
+            read_snapshot(self.path.with_name("missing.json"))
+
+    def test_cli_reports_rejections_and_returns_failure(self):
+        self.write_snapshot([{"slug": "fictional-incomplete"}])
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            self.assertEqual(main(["--dry-run", str(self.path)]), 1)
+        self.assertIn("Rejected records: 1", output.getvalue())
+        self.assertIn("weapons[0]:", output.getvalue())
+        self.assertIn("The real database was not opened.", output.getvalue())
+
+
+class MetaForgeImportTests(unittest.TestCase):
+    """Imports into disposable databases, then checks how the claims are shown."""
+
+    def setUp(self):
+        directory = TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.path = Path(directory.name) / "snapshot.json"
+        self.database = Path(directory.name) / "catalogue.db"
+        initialise_database(self.database)
+        self.weapon = fictional_weapon()
+        self.second = fictional_weapon("fictional-second")
+        self.write_snapshot([self.weapon, self.second], [fictional_modification(self.weapon)])
+
+    def write_snapshot(self, weapons, modifications=()):
+        self.path.write_text(json.dumps({"weapons": weapons, "weapon-modifications": list(modifications)}),
+                             encoding="utf-8")
+
+    def connect(self):
+        connection = open_connection(self.database)
+        self.addCleanup(connection.close)
+        return connection
+
+    def row_counts(self):
+        with contextlib.closing(open_connection(self.database)) as connection:
+            return {table: connection.execute(f"SELECT count(*) FROM {table}").fetchone()[0]
+                    for table in ID_TABLES + ["evidence_reviews", "attachment_set_members"]}
+
+    def add_records(self, **sections):
+        with contextlib.closing(open_connection(self.database)) as connection:
+            add_catalogue_records(connection, CatalogueFile(**sections))
+
+    def find_evidence_id(self, notes_ending):
+        with contextlib.closing(open_connection(self.database)) as connection:
+            [(evidence_id,)] = connection.execute(
+                "SELECT id FROM evidence WHERE notes LIKE ?", (f"%{notes_ending}",)
+            ).fetchall()
+        return evidence_id
+
+    def gameplay_evidence(self, evidence_id, **changes):
+        return Evidence(**{
+            "id": evidence_id, "source_name": "Fictional capture", "source_url": "https://example.invalid/capture",
+            "source_type": "gameplay_capture", "version_scope": "unknown", "platform_scope": "unknown",
+            **changes,
+        })
+
+    def review(self, review_id, evidence_id, status):
+        return EvidenceReview(id=review_id, evidence_id=evidence_id, review_status=status, date_checked="2026-01-05",
+                              notes=None if status == "verified" else "Fictional review reason")
+
+    def test_imports_once_and_repeating_adds_nothing(self):
+        first = import_snapshot(self.path, self.database)
+        counts = self.row_counts()
+        self.assertEqual(counts["weapons"], 2)
+        self.assertEqual(counts["base_ratings"], 10)
+        self.assertEqual(counts["stat_definitions"], 6)
+        self.assertEqual(counts["attachment_compatibility"], 1)
+        self.assertEqual(counts["evidence_reviews"], 0)
+        self.assertEqual(counts["evidence"], len(first.catalogue.evidence))
+
+        second = import_snapshot(self.path, self.database)
+        self.assertEqual(set(count_records(second.catalogue).values()), {0})
+        self.assertEqual(second.counts["already imported: base_ratings"], 10)
+        self.assertEqual(self.row_counts(), counts)
+
+    def test_new_provider_records_are_added_alongside_existing_ones(self):
+        import_snapshot(self.path, self.database)
+        third = fictional_weapon("fictional-third", subcategory="Shotguns")
+        self.write_snapshot([self.weapon, self.second, third], [fictional_modification(self.weapon)])
+        report = import_snapshot(self.path, self.database)
+        self.assertEqual(len(report.catalogue.weapons), 1)
+        self.assertEqual([category.name for category in report.catalogue.categories], ["Shotguns"])
+        self.assertEqual(report.catalogue.stat_definitions, [])
+        self.assertEqual(self.row_counts()["weapons"], 3)
+
+    def test_changed_provider_value_refuses_import_and_changes_nothing(self):
+        import_snapshot(self.path, self.database)
+        counts = self.row_counts()
+        changed = {**self.weapon, "name": "Fictional renamed", "stats": {**self.weapon["stats"], "range": 9}}
+        self.write_snapshot([changed, self.second], [fictional_modification(changed)])
+        with self.assertRaises(ImportRefused) as raised:
+            import_snapshot(self.path, self.database)
+        problems = "\n".join(raised.exception.problems)
+        self.assertIn("provider weapon name", problems)
+        self.assertIn("provider stats.range", problems)
+        self.assertEqual(self.row_counts(), counts)
+
+    def test_rejected_provider_records_refuse_import(self):
+        self.write_snapshot([self.weapon, {"slug": "fictional-incomplete"}])
+        with self.assertRaisesRegex(ImportRefused, "1 provider records were rejected"):
+            import_snapshot(self.path, self.database)
+        self.assertEqual(self.row_counts()["evidence"], 0)
+
+    def test_failed_import_rolls_back_every_record(self):
+        with patch("app.db.load_catalogue.find_rule_violations", return_value=["fictional rule failure"]):
+            with self.assertRaisesRegex(CatalogueLoadError, "fictional rule failure"):
+                import_snapshot(self.path, self.database)
+        self.assertEqual(set(self.row_counts().values()), {0})
+
+    def test_missing_database_is_never_created(self):
+        missing = self.database.with_name("missing.db")
+        with self.assertRaises(FileNotFoundError):
+            import_snapshot(self.path, missing)
+        self.assertFalse(missing.exists())
+
+    def test_missing_provider_values_stay_unavailable(self):
+        import_snapshot(self.path, self.database)
+        detail = get_weapon_detail(self.connect(), 1, ScopeRequest())
+        fire_rate = next(rating for rating in detail.base_ratings if rating.stat_name == "Fire rate")
+        self.assertFalse(fire_rate.available)
+        self.assertIsNone(fire_rate.value)
+        self.assertEqual(fire_rate.stat_verification, "community")
+
+    def test_verified_evidence_takes_precedence_and_rejected_and_disputed_claims_are_unavailable(self):
+        import_snapshot(self.path, self.database)
+        with contextlib.closing(open_connection(self.database)) as connection:
+            weapon_id, damage_id, accuracy_id = connection.execute(
+                """
+                SELECT weapon_names.weapon_id,
+                       (SELECT id FROM stat_definitions WHERE display_name = 'Damage'),
+                       (SELECT id FROM stat_definitions WHERE display_name = 'Accuracy')
+                FROM weapon_names WHERE name = ?
+                """,
+                (self.weapon["name"],),
+            ).fetchone()
+            next_id = connection.execute("SELECT max(id) FROM evidence").fetchone()[0] + 1
+        handling_evidence_id = self.find_evidence_id("weapons/fictional-gadget: provider stats.handling")
+        self.add_records(
+            evidence=[
+                self.gameplay_evidence(next_id),
+                self.gameplay_evidence(next_id + 1),
+                self.gameplay_evidence(next_id + 2),
+            ],
+            evidence_reviews=[
+                self.review(1, next_id, "verified"),
+                self.review(2, next_id + 1, "verified"),
+                self.review(3, next_id + 2, "inconclusive"),
+                self.review(4, handling_evidence_id, "rejected"),
+            ],
+            weapon_names=[WeaponName(id=100, weapon_id=weapon_id, name="Fictional verified name", evidence_id=next_id)],
+            base_ratings=[
+                BaseRating(id=100, weapon_id=weapon_id, stat_id=damage_id, presentation="value",
+                           display_value="7", numeric_value="7", evidence_id=next_id + 1),
+                BaseRating(id=101, weapon_id=weapon_id, stat_id=accuracy_id, presentation="value",
+                           display_value="8", numeric_value="8", evidence_id=next_id + 2),
+            ],
+        )
+
+        detail = get_weapon_detail(self.connect(), weapon_id, ScopeRequest())
+        self.assertEqual((detail.name.value, detail.name.verification), ("Fictional verified name", "verified"))
+        self.assertEqual(detail.verification, "community")
+        ratings = {rating.stat_name: rating for rating in detail.base_ratings}
+        self.assertEqual((ratings["Damage"].value.display_value, ratings["Damage"].verification), ("7", "verified"))
+        self.assertEqual(ratings["Damage"].value.numeric_value, "7")
+        self.assertFalse(ratings["Accuracy"].available)
+        self.assertEqual(ratings["Accuracy"].reason, UNVERIFIED_SOURCES_DISAGREE)
+        self.assertFalse(ratings["Handling"].available)
+        self.assertNotIn(handling_evidence_id, [source.evidence_id for source in ratings["Handling"].evidence])
+        self.assertEqual((ratings["Range"].value.display_value, ratings["Range"].verification), ("3", "community"))
+        self.assertIsNone(ratings["Range"].value.numeric_value)
+        self.assertFalse(ratings["Range"].value.scale_verified)
+
+        counts = self.row_counts()
+        report = import_snapshot(self.path, self.database)
+        self.assertEqual(set(count_records(report.catalogue).values()), {0})
+        self.assertEqual(self.row_counts(), counts)
+        with contextlib.closing(open_connection(self.database)) as connection:
+            self.assertEqual(find_current_review_status(connection, handling_evidence_id), "rejected")
+            self.assertEqual(find_current_review_status(connection, next_id), "verified")
+
+    def test_community_claims_are_hidden_when_a_version_is_requested(self):
+        import_snapshot(self.path, self.database)
+        with contextlib.closing(open_connection(self.database)) as connection:
+            next_id = connection.execute("SELECT max(id) FROM evidence").fetchone()[0] + 1
+        self.add_records(
+            evidence=[self.gameplay_evidence(next_id, version_scope="all", platform_scope="all")],
+            evidence_reviews=[self.review(1, next_id, "verified")],
+            game_versions=[GameVersion(id=1, label="Fictional version", evidence_id=next_id)],
+        )
+        connection = self.connect()
+        self.assertEqual(len(list_weapons(connection, ScopeRequest())), 2)
+        self.assertEqual(list_weapons(connection, ScopeRequest(version_id=1)), [])
+
+    def test_community_attachment_is_selectable_but_never_applies_effects(self):
+        import_snapshot(self.path, self.database)
+        connection = self.connect()
+        request = ScopeRequest()
+        detail = get_weapon_detail(connection, 1, request)
+        [option] = detail.attachments
+        self.assertEqual((option.compatibility, option.selectable, option.name_verification),
+                         ("community", True, "community"))
+
+        build = evaluate_build(connection, 1, [option.attachment_id], request)
+        self.assertEqual(build.combination.status, "single_attachment_community")
+        self.assertTrue(build.build_valid)
+        self.assertTrue(all(not rating.available for rating in build.ratings))
+        self.assertTrue(all(rating.value_source is None for rating in build.ratings))
+
+    def test_community_ratings_are_never_compared_numerically(self):
+        import_snapshot(self.path, self.database)
+        connection = self.connect()
+        request = ScopeRequest()
+        first = evaluate_build(connection, 1, [], request)
+        second = evaluate_build(connection, 2, [], request)
+        self.assertEqual({rating.verification for rating in first.ratings if rating.available}, {"community"})
+        comparison = compare_builds(connection, first, second, request)
+        for stat in comparison.stats:
+            self.assertIsNone(stat.difference)
+            self.assertIsNone(stat.winner)
+            self.assertIsNotNone(stat.reason)
+        damage = next(stat for stat in comparison.stats if stat.stat_name == "Damage")
+        self.assertIn("community sourced", damage.reason)
+
+    def test_cli_requires_an_explicit_import_target(self):
+        for arguments in (["--import", str(self.path)], ["--dry-run", "--database", str(self.database), str(self.path)],
+                          [str(self.path)]):
+            with self.subTest(arguments=arguments):
+                with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                    main(arguments)
+        self.assertEqual(self.row_counts()["evidence"], 0)
+
+    def test_cli_import_reports_counts(self):
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            self.assertEqual(main(["--import", "--database", str(self.database), str(self.path)]), 0)
+        self.assertIn("Committed to", output.getvalue())
+        self.assertIn("weapons: 2", output.getvalue())
+        errors = io.StringIO()
+        self.write_snapshot([{**self.weapon, "name": "Fictional renamed"}, self.second])
+        with contextlib.redirect_stderr(errors):
+            self.assertEqual(main(["--import", "--database", str(self.database), str(self.path)]), 1)
+        self.assertIn("Nothing was imported", errors.getvalue())

@@ -1,13 +1,21 @@
 """Rules for deciding which evidence, and which claims, can be relied on.
 
 These functions follow "Evidence and review history", "Game version and
-platform scope" and "Conflicts and resolution" in docs/database-design.md.
-They never choose between conflicting claims, and never treat missing
-information as verified.
+platform scope", "Conflicts and resolution" and "Community-sourced
+information" in docs/database-design.md. They never choose between
+conflicting claims, and never treat missing information as verified.
+
+Information has one of three display states:
+- "verified": supported by currently verified evidence.
+- "community": no verified claim applies, but an approved community source
+  (MetaForge) reports it. It is shown labelled as community sourced and is
+  never used in calculations or numerical comparisons.
+- unavailable: neither of the above.
 """
 
 import sqlite3
 from dataclasses import dataclass
+from typing import Literal
 
 # Reasons shown alongside "Data unavailable".
 NO_EVIDENCE = "No evidence recorded"
@@ -19,8 +27,15 @@ CONFLICTING_EVIDENCE = "Conflicting verified evidence"
 BROADER_CLAIM_DISPUTED = "Broader claim disputed; awaiting review"
 VALUES_VARY = "Values vary or conflict"
 
-# Reasons meaning verified claims disagree, rather than evidence being missing.
-CONFLICT_REASONS = {CONFLICTING_EVIDENCE, BROADER_CLAIM_DISPUTED, VALUES_VARY}
+UNVERIFIED_SOURCES_DISAGREE = "Unverified sources disagree"
+
+# Reasons meaning claims disagree, rather than evidence being missing.
+CONFLICT_REASONS = {CONFLICTING_EVIDENCE, BROADER_CLAIM_DISPUTED, VALUES_VARY, UNVERIFIED_SOURCES_DISAGREE}
+
+# The only community source approved for display without verification.
+APPROVED_COMMUNITY_SOURCE_URL_PREFIX = "https://metaforge.app/"
+
+Verification = Literal["verified", "community"]
 
 
 @dataclass(frozen=True)
@@ -58,6 +73,19 @@ class Evidence:
     def is_verified(self) -> bool:
         return self.review_status == "verified"
 
+    def is_approved_community_claim(self) -> bool:
+        """An unverified MetaForge claim that may be shown labelled as community sourced.
+
+        Rejected evidence is never shown. An inconclusive review means a
+        reviewer could not confirm the claim in game, which does not
+        contradict what the community source reports, so it stays visible.
+        """
+        return (
+            self.source_type == "community_source"
+            and self.source_url.startswith(APPROVED_COMMUNITY_SOURCE_URL_PREFIX)
+            and self.review_status in (None, "inconclusive")
+        )
+
 
 @dataclass
 class Claim:
@@ -76,13 +104,15 @@ class Resolution:
     """The result of resolving the claims about one thing.
 
     When value_found is False, reason explains why, for "Data unavailable".
-    evidence lists the verified evidence that was used or that disagrees.
+    evidence lists the evidence that was used or that disagrees.
+    verification says whether a found value is verified or community sourced.
     """
 
     value_found: bool
     value: object = None
     reason: str | None = None
     evidence: list[Evidence] | None = None
+    verification: Verification | None = None
 
 
 def find_current_review(connection: sqlite3.Connection, evidence_id: int) -> sqlite3.Row | None:
@@ -157,6 +187,24 @@ def is_usable(evidence: Evidence, request: ScopeRequest) -> bool:
     return evidence.is_verified() and applies_to_request(evidence, request)
 
 
+def find_verification(evidence: Evidence, request: ScopeRequest) -> Verification | None:
+    """Decide how a fact with a single evidence record, such as a label, can be shown."""
+    if is_usable(evidence, request):
+        return "verified"
+    if evidence.is_approved_community_claim() and applies_to_request(evidence, request):
+        return "community"
+    return None
+
+
+def combine_verification(*states: Verification | None) -> Verification | None:
+    """A fact resting on several others is only as strong as the weakest of them."""
+    if None in states:
+        return None
+    if "community" in states:
+        return "community"
+    return "verified"
+
+
 def scopes_overlap(scope_a: str, id_a: int | None, scope_b: str, id_b: int | None) -> bool:
     """Decide whether two scopes could describe the same version, or the same platform."""
     # Nobody knows where unknown-scope evidence applies, so it cannot be
@@ -199,12 +247,16 @@ def find_disputed_claims(claims: list[Claim]) -> list[Claim]:
     return disputed_claims
 
 
-def resolve_claims(claims: list[Claim], request: ScopeRequest) -> Resolution:
+def resolve_claims(claims: list[Claim], request: ScopeRequest, allow_community: bool = False) -> Resolution:
     """Work out the value of one thing, such as a weapon's name, for a request.
 
     A value is returned only when verified evidence for the request agrees
     and none of it is disputed. Otherwise the reason it is unavailable is
     returned. Neither the newest nor the most specific claim wins.
+
+    With allow_community, a community-sourced value may be returned when no
+    verified claim applies to the request. Verified claims always take
+    precedence, even when they make the value unavailable.
     """
     if not claims:
         return Resolution(value_found=False, reason=NO_EVIDENCE)
@@ -213,6 +265,10 @@ def resolve_claims(claims: list[Claim], request: ScopeRequest) -> Resolution:
     verified_in_scope = [claim for claim in claims_in_scope if claim.evidence.is_verified()]
 
     if not verified_in_scope:
+        if allow_community:
+            community_resolution = resolve_community_claims(claims_in_scope)
+            if community_resolution is not None:
+                return community_resolution
         return Resolution(value_found=False, reason=explain_missing_verification(claims_in_scope))
 
     evidence_in_scope = [claim.evidence for claim in verified_in_scope]
@@ -244,7 +300,44 @@ def resolve_claims(claims: list[Claim], request: ScopeRequest) -> Resolution:
         return Resolution(value_found=False, reason=BROADER_CLAIM_DISPUTED, evidence=evidence_in_scope)
 
     undisputed_evidence = [claim.evidence for claim in undisputed_claims]
-    return Resolution(value_found=True, value=distinct_values[0], evidence=undisputed_evidence)
+    return Resolution(
+        value_found=True, value=distinct_values[0], evidence=undisputed_evidence, verification="verified"
+    )
+
+
+def resolve_community_claims(unverified_claims_in_scope: list[Claim]) -> Resolution | None:
+    """Return the community-sourced value, or None when no approved community claim applies.
+
+    Every claim passed in is unverified. Rejected claims are ignored. Any
+    other unverified claim that records a different value, from MetaForge or
+    any other source, makes the value unavailable rather than letting one
+    source silently win.
+    """
+    community_claims = []
+    open_claims = []
+    for claim in unverified_claims_in_scope:
+        if claim.evidence.review_status == "rejected":
+            continue
+        open_claims.append(claim)
+        if claim.evidence.is_approved_community_claim():
+            community_claims.append(claim)
+
+    if not community_claims:
+        return None
+
+    distinct_values = []
+    for claim in open_claims:
+        if claim.value not in distinct_values:
+            distinct_values.append(claim.value)
+
+    if len(distinct_values) > 1:
+        disagreeing_evidence = [claim.evidence for claim in open_claims]
+        return Resolution(value_found=False, reason=UNVERIFIED_SOURCES_DISAGREE, evidence=disagreeing_evidence)
+
+    community_evidence = [claim.evidence for claim in community_claims]
+    return Resolution(
+        value_found=True, value=distinct_values[0], evidence=community_evidence, verification="community"
+    )
 
 
 def explain_missing_verification(claims_in_scope: list[Claim]) -> str:

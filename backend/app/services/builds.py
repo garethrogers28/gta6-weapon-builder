@@ -3,7 +3,8 @@
 The rules follow "How the backend evaluates a build" in
 docs/database-design.md:
 
-- Only individually confirmed attachments can be selected.
+- Only individually confirmed, or community-reported, attachments can be
+  selected. A community-reported attachment never has effects applied.
 - Effects and compatibility are looked up for the exact set selected. Effects
   recorded for individual attachments are never combined or stacked.
 - A combination's effects are used only once that exact combination is
@@ -11,6 +12,7 @@ docs/database-design.md:
 - A missing effect never means "unchanged".
 - A rating is calculated only when the change, its scale, the calculation
   method and the base rating are all verified, using exact Decimal arithmetic.
+  A community-sourced base rating is never used for this.
 """
 
 import sqlite3
@@ -35,6 +37,8 @@ from app.services.evidence import NO_EVIDENCE, Claim, ScopeRequest, is_usable, l
 NO_COMBINATION_RECORD = "No compatibility record for this exact combination"
 COMBINATION_NOT_VERIFIED = "Combination not verified"
 NOT_POSSIBLE_IN_GAME = "Not possible in game"
+COMBINATION_COMMUNITY_ONLY = "Combination reported by MetaForge only; not verified in game"
+COMMUNITY_ATTACHMENT_NO_EFFECTS = "Attachment compatibility is community sourced; effects are not applied"
 
 EFFECT_NOT_RESEARCHED = "Effect not yet researched"
 EFFECT_NOT_ESTABLISHED = "Effect reviewed; not established"
@@ -101,6 +105,8 @@ def evaluate_build(
             ratings.append(unavailable_rating(base_rating, NOT_POSSIBLE_IN_GAME))
         elif combination.status == "combination_not_verified":
             ratings.append(unavailable_rating(base_rating, COMBINATION_NOT_VERIFIED))
+        elif combination.status == "single_attachment_community":
+            ratings.append(unavailable_rating(base_rating, COMMUNITY_ATTACHMENT_NO_EFFECTS))
         else:
             ratings.append(evaluate_effect(connection, weapon_id, attachment_set_id, base_rating, request))
 
@@ -133,7 +139,7 @@ def check_selections(options: list[AttachmentOption], attachment_ids: list[int])
         option = options_by_id.get(attachment_id)
         if option is None:
             raise SelectionError(
-                f"Attachment {attachment_id} is not a verified individual attachment for this weapon "
+                f"Attachment {attachment_id} is not a listed individual attachment for this weapon "
                 "for the requested version and platform."
             )
         if not option.selectable:
@@ -185,13 +191,22 @@ def describe_combination(
     attachment_set_id = find_exact_attachment_set(connection, weapon_id, attachment_ids)
 
     if len(selected_attachments) == 1:
-        # A selectable attachment always has its own confirmed set.
-        status = CombinationStatus(
-            status="single_attachment",
-            label="Confirmed compatible",
-            reason=None,
-            evidence=selected_attachments[0].compatibility_evidence,
-        )
+        # A selectable attachment always has its own confirmed or community-reported set.
+        attachment = selected_attachments[0]
+        if attachment.compatibility == "community":
+            status = CombinationStatus(
+                status="single_attachment_community",
+                label="Community-reported compatible",
+                reason=attachment.reason,
+                evidence=attachment.compatibility_evidence,
+            )
+        else:
+            status = CombinationStatus(
+                status="single_attachment",
+                label="Confirmed compatible",
+                reason=None,
+                evidence=attachment.compatibility_evidence,
+            )
         return attachment_set_id, status
 
     if attachment_set_id is None:
@@ -215,6 +230,8 @@ def describe_combination(
         reason = compatibility.reason
         if reason == NO_EVIDENCE:
             reason = NO_COMBINATION_RECORD
+        if compatibility.status == "community":
+            reason = COMBINATION_COMMUNITY_ONLY
         status = CombinationStatus(
             status="combination_not_verified", label=COMBINATION_NOT_VERIFIED, reason=reason, evidence=evidence
         )
@@ -227,7 +244,7 @@ def describe_combination(
 
 
 def rating_from_base(base_rating: BaseRatingField) -> EvaluatedRating:
-    """With no attachments selected, the build's rating is the verified base rating."""
+    """With no attachments selected, the build's rating is the base rating, verified or community sourced."""
     value_source = None
     if base_rating.available:
         value_source = "base_rating"
@@ -238,6 +255,7 @@ def rating_from_base(base_rating: BaseRatingField) -> EvaluatedRating:
         base_rating=base_rating,
         available=base_rating.available,
         value=base_rating.value,
+        verification=base_rating.verification,
         value_source=value_source,
         reason=base_rating.reason,
         effect_kind=None,
@@ -259,6 +277,7 @@ def unavailable_rating(
         base_rating=base_rating,
         available=False,
         value=None,
+        verification=None,
         value_source=None,
         reason=reason,
         effect_kind=effect_kind,
@@ -329,6 +348,7 @@ def evaluate_effect(
             base_rating=base_rating,
             available=True,
             value=value,
+            verification="verified",
             value_source="recorded_final_rating",
             reason=None,
             effect_kind=effect_kind,
@@ -346,7 +366,8 @@ def evaluate_unchanged(
     evidence: list,
 ) -> EvaluatedRating:
     """A verified "unchanged" effect means the rating equals the verified base rating."""
-    if not base_rating.available:
+    # A community-sourced base rating is never carried into a build.
+    if not base_rating.available or base_rating.verification != "verified":
         return unavailable_rating(base_rating, UNCHANGED_BASE_NOT_VERIFIED, "unchanged", evidence=evidence)
 
     for effect in supporting_effects:
@@ -359,6 +380,7 @@ def evaluate_unchanged(
         base_rating=base_rating,
         available=True,
         value=base_rating.value,
+        verification="verified",
         value_source="base_rating",
         reason=None,
         effect_kind="unchanged",
@@ -476,6 +498,7 @@ def evaluate_numeric_change(
         base_rating=base_rating,
         available=True,
         value=value,
+        verification="verified",
         value_source="calculated",
         reason=None,
         effect_kind="numeric_change",
@@ -503,7 +526,7 @@ def find_reason_change_cannot_be_applied(
     # would need its own evidence, code and tests before it could be used.
     if not method_verified or calculation_method != "add_to_base":
         return METHOD_NOT_ESTABLISHED
-    if not base_rating.available:
+    if not base_rating.available or base_rating.verification != "verified":
         return BASE_NOT_VERIFIED
 
     base_value = base_rating.value

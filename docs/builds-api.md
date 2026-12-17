@@ -58,8 +58,9 @@ whole:
 |---|---|---|
 | `no_attachments` | No attachments selected | The base ratings are shown. |
 | `single_attachment` | Confirmed compatible | One individually confirmed attachment. |
+| `single_attachment_community` | Community-reported compatible | One attachment that only MetaForge reports as compatible. `reason` is "Reported compatible by MetaForge; not verified in game". Every rating is Data unavailable, because no effects are applied. |
 | `combination_verified` | Combination verified | Verified evidence confirms this exact set of attachments is compatible. |
-| `combination_not_verified` | Combination not verified | Each attachment is confirmed individually, but this exact combination is not. `reason` says why, for example "No compatibility record for this exact combination", "Not yet reviewed" or "Values vary or conflict". |
+| `combination_not_verified` | Combination not verified | This exact combination is not verified. `reason` says why, for example "No compatibility record for this exact combination", "Not yet reviewed", "Values vary or conflict" or "Combination reported by MetaForge only; not verified in game". |
 | `combination_not_possible` | Not possible in game | Verified evidence shows this exact combination is incompatible. |
 
 The combination's `evidence` is the compatibility evidence for the exact set,
@@ -80,6 +81,7 @@ order as the weapon's base ratings. Each entry has:
   - `recorded_final_rating`: the rating a source records with these attachments fitted.
   - `calculated`: the backend added a verified change to the base rating. The game itself does not display this number, so `display_value` is `null`.
 - `effect_kind`: the kind of effect used, or `null`.
+- `verification`: `"verified"`, `"community"` or `null`. It is `"community"` only for a community-sourced base rating with no attachments selected; community values are never used in a calculation.
 - `displayed_change`: for a `numeric_change` effect, the change exactly as a source records it, with whether its scale and calculation method are verified. It is shown even when it cannot be applied.
 - `evidence`: the effect's sources, or the base rating's sources when no attachments are selected.
 
@@ -87,7 +89,8 @@ order as the weapon's base ratings. Each entry has:
 
 | Situation | Result |
 |---|---|
-| No attachments selected | The base rating. |
+| No attachments selected | The base rating, verified or community sourced. |
+| `single_attachment_community` | Data unavailable: "Attachment compatibility is community sourced; effects are not applied". |
 | `combination_not_possible` | Data unavailable: "Not possible in game". |
 | `combination_not_verified` | Data unavailable: "Combination not verified". Individual effects are never added together. |
 | No effect recorded for the exact set | Data unavailable: "Effect not yet researched". A missing effect never means unchanged. |
@@ -225,7 +228,9 @@ Each `stats` entry has:
 | `scale_evidence`, `direction_evidence` | Source objects for the shared scale and direction when used, otherwise `null`. |
 | `reason` | Why a difference or winner is unavailable, otherwise `null`. Each rating also retains its own reason. |
 
-Both numbers must be verified on the same verified scale record. Differences
+Both numbers must be verified on the same verified scale record. A
+community-sourced rating is never compared; the reason is "Build A's rating
+is community sourced, so it is not compared numerically" (or Build B's). Differences
 reuse the evaluator's exact Decimal arithmetic (100 digits, no rounding).
 Unknown or out-of-scope direction leaves a nonzero difference visible but
 prevents a winner. Equal comparable values need no direction. A positive

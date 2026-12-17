@@ -1,4 +1,5 @@
 import UnavailableNotice from './UnavailableNotice.jsx';
+import VerificationBadge from './VerificationBadge.jsx';
 import WeaponImage from './WeaponImage.jsx';
 
 // One weapon in the catalogue grid. The whole card is a button that opens
@@ -22,6 +23,7 @@ export default function WeaponCard({ weapon, onSelect }) {
               <UnavailableNotice field="Category" reason={category.reason} />
             )}
           </span>
+          <VerificationBadge verification={weapon.verification} />
           <span className="weapon-card__action">View details <span aria-hidden="true">→</span></span>
         </span>
       </button>

@@ -2,7 +2,7 @@
 
 A React catalogue, customisation builder and side-by-side comparison, backed
 by FastAPI and SQLite. A newly initialised catalogue is empty. The repository
-does not ship verified GTA 6 data or game artwork.
+does not ship GTA 6 data, provider snapshots or game artwork.
 
 ## Prerequisites
 
@@ -35,8 +35,10 @@ the page shows "Backend unavailable" with a **Try again** button.
 
 Use **Catalogue** in the header to browse, search by name or filter by
 category, game version and platform. Open a card for its details, then choose
-**Customise this weapon**. Only attachments confirmed as compatible can be
-selected. Game-displayed values and verified calculations are labelled
+**Customise this weapon**. Confirmed and community-reported attachments can be
+selected, but only verified effects change a rating. Badges mark values as
+**Verified in-game** or **Community sourced — MetaForge**; anything else shows
+**Data unavailable**. Game-displayed values and verified calculations are labelled
 separately. Open **Evidence and rating details** to inspect the sources.
 
 For a side-by-side comparison, choose the game version and platform on the
@@ -109,7 +111,8 @@ From the `backend` directory, run:
 Each load is all or nothing: if any problem is found, every problem is
 reported and nothing is added. Add `--database path\to\other.db` to load into
 a different, already initialised database. Use a separate database for any
-fictional or test data.
+fictional or test data. MetaForge community information is imported with a
+separate command; see [MetaForge snapshots](#metaforge-snapshots).
 
 To run the complete backend test suite, from the `backend` directory:
 
@@ -146,11 +149,90 @@ parameters and responses are described in
 saving either build. See
 [docs/builds-api.md](docs/builds-api.md).
 
+## MetaForge snapshots
+
+MetaForge is our community data provider. Its [API usage rules](https://metaforge.app/api-access)
+require a visible link to its site. The shared footer provides the credit
+“Game data provided by [MetaForge](https://metaforge.app)”. The app is a fan-made
+tool, not affiliated with or endorsed by MetaForge or Rockstar Games.
+
+The integration reads a local copy of the
+[GTA 6 database response](https://metaforge.app/api/gta-6/database). Keep the
+snapshot outside the repository or in the ignored `backend\provider-cache\`
+directory; never commit snapshots or copy them into the frontend's public
+assets. No network request or API credentials are needed to process an existing
+snapshot.
+
+From the `backend` directory, validate the existing snapshot:
+
+```powershell
+.\.venv\Scripts\python.exe -m app.metaforge --dry-run "$env:TEMP\metaforge-gta6.json"
+```
+
+Replace the path if you saved it elsewhere. The command checks the weapon and
+modification arrays, rejects every copy of a duplicate slug, and checks
+modification links against weapon identifiers and per-weapon inclusion flags.
+It reports rejected records, unsupported fields and missing values, and
+returns a nonzero exit code for invalid input or rejected records. Unknown
+fields are listed and not mapped. Staged claims pass through the existing
+catalogue loader rules in a temporary SQLite database that is removed when
+the command finishes. A dry run never opens `catalogue.db`.
+
+To import, test against a copy of the database first, then run the same
+command against the real catalogue:
+
+```powershell
+Copy-Item .\catalogue.db "$env:TEMP\catalogue-import-test.db"
+.\.venv\Scripts\python.exe -m app.metaforge --import --database "$env:TEMP\catalogue-import-test.db" "$env:TEMP\metaforge-gta6.json"
+```
+
+`--import` needs an existing, initialised database and never creates one.
+Everything is added in a single transaction through the catalogue loader's
+rules, so any problem rolls back the whole import. The import is refused if
+any record is rejected, or if a value already imported from MetaForge has
+since changed in the snapshot; there is no refresh workflow yet. Claims that
+were already imported are recognised and skipped, so repeating an import adds
+nothing. Existing evidence, reviews and verified records are never changed.
+
+The import adds the eligible base guns (unique variants, melee weapons,
+explosives and launchers are excluded) with their names, provider categories,
+the reported Damage, Accuracy, Handling, Range and Magazine values, and
+optional single-attachment compatibility. Cosmetic and included parts are
+not imported. Optional `Other` links are withheld for manual review.
+Each fact keeps its own `community_source` evidence record with the endpoint
+and relevant provider slugs. Version and platform stay `unknown`, and no
+review decisions are created.
+
+Imported information appears as **Community sourced — MetaForge**, never as
+verified. Provider categories and stat labels are MetaForge's
+classifications. Verified evidence for the same fact always takes
+precedence, a `rejected` review hides a MetaForge claim, and disagreeing
+unverified sources show **Data unavailable**. Community ratings are
+displayed as text, labelled "Scale not verified", and are never used in
+calculations or numerical comparisons. A community-reported attachment can
+be selected, but every rating then shows **Data unavailable**, because no
+attachment effects are imported. Provider effect texts, prices and
+descriptions are not imported. Image references are neither downloaded nor
+loaded; the app keeps its placeholders unless separate depiction and
+usage-permission evidence allows display.
+
+For future refreshes, fetch from a backend or offline tool and cache the
+response locally. Send an identifying `User-Agent` such as
+`GTA6WeaponBuilder/1.0`, follow MetaForge's rate limits, and respect
+`Retry-After` on HTTP 429. If a key is used, keep it in backend-only
+configuration and send it as `X-API-Key`; never put it in React or a
+`VITE_` variable. The browser should keep using our catalogue API, not
+call MetaForge on page loads.
+
 ## Current limitations
 
-- The app does not fetch or independently verify evidence. Someone must review
-  sources and load catalogue records. Without verified evidence, values and
-  permissions can be unavailable.
+- The app does not fetch or independently verify evidence. MetaForge
+  information is community sourced, not verified in game. Someone must review
+  sources and load verified records. Without evidence, values and permissions
+  are unavailable.
+- MetaForge provides no Fire rate, game version, platform, rating scale or
+  attachment effects, so these remain unavailable. Updating changed MetaForge
+  values needs an approved refresh workflow.
 - A combination's effects must be verified for that exact set; individual
   effects are never combined. Numeric differences require a matching verified
   scale; a stat winner also requires verified direction. Bar-only ratings are

@@ -25,8 +25,8 @@ export default function WeaponResults({ weapons, hasFilters, onClearFilters, onS
 
   if (weapons.data.length === 0) {
     return (
-      <StatusMessage title="No verified weapons yet">
-        <p>Weapons will appear here once reviewed GTA 6 evidence has been added to the catalogue.</p>
+      <StatusMessage title="No weapons yet">
+        <p>Weapons will appear here once GTA 6 evidence or MetaForge community data has been added to the catalogue.</p>
       </StatusMessage>
     );
   }

@@ -1,9 +1,10 @@
 """Read the catalogue and work out what can be shown for a request.
 
 Every value is resolved separately, using the evidence rules in
-app.services.evidence. A confirmed weapon is always returned, even when its
+app.services.evidence. A listed weapon is always returned, even when its
 name, category, ratings or images are unavailable. Those fields then say
-why they are unavailable.
+why they are unavailable. Values may be verified or community sourced, and
+say which; images and attachment effects are only ever verified.
 """
 
 import sqlite3
@@ -31,13 +32,16 @@ from app.services.evidence import (
     Claim,
     Evidence,
     ScopeRequest,
+    Verification,
     applies_to_request,
+    combine_verification,
+    find_verification,
     is_usable,
     load_evidence,
     resolve_claims,
 )
 
-CATEGORY_NAME_NOT_VERIFIED = "Category name not verified for the requested version or platform"
+CATEGORY_NAME_NOT_VERIFIED = "Category name not verified or community sourced for the requested version or platform"
 NO_MAIN_IMAGE = "No main image recorded"
 IMAGE_NOT_CLEARED = "Image not cleared for display"
 
@@ -54,10 +58,19 @@ REASON_BY_FINDING = {
     "incompatible": "Verified as not compatible",
     "undetermined": "Compatibility reviewed; not established",
 }
+COMMUNITY_COMPATIBLE_REASON = "Reported compatible by MetaForge; not verified in game"
+COMMUNITY_FINDING_NOT_USED = "Community source reports a finding other than compatible; not verified"
 
 
 def describe_evidence(evidence: Evidence) -> EvidenceSource:
-    """Convert verified evidence into its API form."""
+    """Convert evidence into its API form."""
+    current_review = None
+    if evidence.review_status is not None:
+        current_review = EvidenceReview(
+            review_status=evidence.review_status,
+            date_checked=evidence.date_checked,
+            notes=evidence.review_notes,
+        )
     return EvidenceSource(
         evidence_id=evidence.id,
         source_name=evidence.source_name,
@@ -69,11 +82,7 @@ def describe_evidence(evidence: Evidence) -> EvidenceSource:
         platform=evidence.platform_name,
         game_context=evidence.game_context,
         notes=evidence.notes,
-        current_review=EvidenceReview(
-            review_status=evidence.review_status,
-            date_checked=evidence.date_checked,
-            notes=evidence.review_notes,
-        ),
+        current_review=current_review,
     )
 
 
@@ -111,13 +120,18 @@ def list_platforms(connection: sqlite3.Connection) -> list[PlatformResponse]:
 
 
 def list_categories(connection: sqlite3.Connection, request: ScopeRequest) -> list[CategoryResponse]:
-    """Return every category whose label is verified for the request."""
+    """Return every category whose label is verified or community sourced for the request."""
     categories = []
     rows = connection.execute("SELECT id, name, evidence_id FROM categories ORDER BY name, id")
     for category_id, name, evidence_id in rows.fetchall():
         evidence = load_evidence(connection, evidence_id)
-        if is_usable(evidence, request):
-            categories.append(CategoryResponse(id=category_id, name=name, evidence=[describe_evidence(evidence)]))
+        verification = find_verification(evidence, request)
+        if verification is not None:
+            categories.append(
+                CategoryResponse(
+                    id=category_id, name=name, verification=verification, evidence=[describe_evidence(evidence)]
+                )
+            )
     return categories
 
 
@@ -126,13 +140,17 @@ def list_categories(connection: sqlite3.Connection, request: ScopeRequest) -> li
 # ---------------------------------------------------------------------------
 
 
-def is_confirmed_weapon(
+def find_weapon_verification(
     connection: sqlite3.Connection, appearance_evidence_id: int, base_weapon_evidence_id: int, request: ScopeRequest
-) -> bool:
-    """A weapon is included only when both of its admission facts are verified for the request."""
-    appearance_evidence = load_evidence(connection, appearance_evidence_id)
-    base_weapon_evidence = load_evidence(connection, base_weapon_evidence_id)
-    return is_usable(appearance_evidence, request) and is_usable(base_weapon_evidence, request)
+) -> Verification | None:
+    """Decide how a weapon's admission is supported, or None if it is not listed for the request.
+
+    A weapon is listed only when both of its admission facts are verified or
+    community sourced. It is "verified" only when both are verified.
+    """
+    appearance = find_verification(load_evidence(connection, appearance_evidence_id), request)
+    base_weapon = find_verification(load_evidence(connection, base_weapon_evidence_id), request)
+    return combine_verification(appearance, base_weapon)
 
 
 def list_weapons(
@@ -141,9 +159,9 @@ def list_weapons(
     search: str | None = None,
     category_id: int | None = None,
 ) -> list[WeaponSummary]:
-    """Return every confirmed weapon for the request, optionally filtered.
+    """Return every listed weapon for the request, optionally filtered.
 
-    Searching and category filtering use only verified names and
+    Searching and category filtering use only available names and
     categories, so a weapon whose name or category is unavailable is left
     out of those results but still appears in an unfiltered list.
     """
@@ -153,10 +171,11 @@ def list_weapons(
     ).fetchall()
 
     for weapon_id, appearance_evidence_id, base_weapon_evidence_id in rows:
-        if not is_confirmed_weapon(connection, appearance_evidence_id, base_weapon_evidence_id, request):
+        verification = find_weapon_verification(connection, appearance_evidence_id, base_weapon_evidence_id, request)
+        if verification is None:
             continue
 
-        summary = build_weapon_summary(connection, weapon_id, request)
+        summary = build_weapon_summary(connection, weapon_id, verification, request)
         if search is not None and not name_matches_search(summary.name, search):
             continue
         if category_id is not None and not is_in_category(summary.category, category_id):
@@ -179,7 +198,7 @@ def is_in_category(category: WeaponCategoryField, category_id: int) -> bool:
 
 
 def get_weapon_detail(connection: sqlite3.Connection, weapon_id: int, request: ScopeRequest) -> WeaponDetail | None:
-    """Return one confirmed weapon, or None if it is unknown or not confirmed for the request."""
+    """Return one listed weapon, or None if it is unknown or not listed for the request."""
     row = connection.execute(
         "SELECT appearance_evidence_id, base_weapon_evidence_id FROM weapons WHERE id = ?",
         (weapon_id,),
@@ -188,10 +207,11 @@ def get_weapon_detail(connection: sqlite3.Connection, weapon_id: int, request: S
         return None
 
     appearance_evidence_id, base_weapon_evidence_id = row
-    if not is_confirmed_weapon(connection, appearance_evidence_id, base_weapon_evidence_id, request):
+    verification = find_weapon_verification(connection, appearance_evidence_id, base_weapon_evidence_id, request)
+    if verification is None:
         return None
 
-    summary = build_weapon_summary(connection, weapon_id, request)
+    summary = build_weapon_summary(connection, weapon_id, verification, request)
     return WeaponDetail(
         **summary.model_dump(),
         appearance_evidence=[describe_evidence(load_evidence(connection, appearance_evidence_id))],
@@ -202,9 +222,12 @@ def get_weapon_detail(connection: sqlite3.Connection, weapon_id: int, request: S
     )
 
 
-def build_weapon_summary(connection: sqlite3.Connection, weapon_id: int, request: ScopeRequest) -> WeaponSummary:
+def build_weapon_summary(
+    connection: sqlite3.Connection, weapon_id: int, verification: Verification, request: ScopeRequest
+) -> WeaponSummary:
     return WeaponSummary(
         id=weapon_id,
+        verification=verification,
         name=resolve_weapon_name(connection, weapon_id, request),
         category=resolve_weapon_category(connection, weapon_id, request),
         main_image=resolve_main_image(connection, weapon_id, request),
@@ -220,10 +243,11 @@ def resolve_weapon_name(connection: sqlite3.Connection, weapon_id: int, request:
     for name, evidence_id in rows.fetchall():
         claims.append(Claim(value=name, evidence=load_evidence(connection, evidence_id)))
 
-    resolution = resolve_claims(claims, request)
+    resolution = resolve_claims(claims, request, allow_community=True)
     return WeaponNameField(
         available=resolution.value_found,
         value=resolution.value,
+        verification=resolution.verification,
         reason=resolution.reason,
         evidence=describe_evidence_list(resolution.evidence),
     )
@@ -240,27 +264,33 @@ def resolve_weapon_category(
     for category_id, evidence_id in rows.fetchall():
         claims.append(Claim(value=category_id, evidence=load_evidence(connection, evidence_id)))
 
-    resolution = resolve_claims(claims, request)
+    resolution = resolve_claims(claims, request, allow_community=True)
     membership_evidence = describe_evidence_list(resolution.evidence)
     if not resolution.value_found:
         return WeaponCategoryField(
-            available=False, value=None, reason=resolution.reason, evidence=membership_evidence
+            available=False, value=None, verification=None, reason=resolution.reason, evidence=membership_evidence
         )
 
     # Membership of a category is a separate fact from the category's label,
-    # so the label must also be verified before it can be shown.
+    # so the label must also be available before it can be shown.
     name, label_evidence_id = connection.execute(
         "SELECT name, evidence_id FROM categories WHERE id = ?",
         (resolution.value,),
     ).fetchone()
-    if not is_usable(load_evidence(connection, label_evidence_id), request):
+    label_verification = find_verification(load_evidence(connection, label_evidence_id), request)
+    if label_verification is None:
         return WeaponCategoryField(
-            available=False, value=None, reason=CATEGORY_NAME_NOT_VERIFIED, evidence=membership_evidence
+            available=False,
+            value=None,
+            verification=None,
+            reason=CATEGORY_NAME_NOT_VERIFIED,
+            evidence=membership_evidence,
         )
 
     return WeaponCategoryField(
         available=True,
         value=CategoryValue(id=resolution.value, name=name),
+        verification=combine_verification(resolution.verification, label_verification),
         reason=None,
         evidence=membership_evidence,
     )
@@ -274,23 +304,29 @@ def resolve_weapon_category(
 def resolve_base_ratings(
     connection: sqlite3.Connection, weapon_id: int, request: ScopeRequest
 ) -> list[BaseRatingField]:
-    """Return a rating for every stat whose label is verified for the request.
+    """Return a rating for every stat whose label is verified or community sourced for the request.
 
-    A stat with no verified rating for this weapon is still listed, marked as
-    unavailable, so a missing rating is never mistaken for zero. Stats whose
-    label is not verified are left out, because there is no name to show.
+    A stat with no available rating for this weapon is still listed, marked
+    as unavailable, so a missing rating is never mistaken for zero. Stats
+    with no available label are left out, because there is no name to show.
     """
     ratings = []
     stat_rows = connection.execute("SELECT id, display_name, evidence_id FROM stat_definitions ORDER BY id")
     for stat_id, stat_name, stat_evidence_id in stat_rows.fetchall():
-        if not is_usable(load_evidence(connection, stat_evidence_id), request):
+        stat_verification = find_verification(load_evidence(connection, stat_evidence_id), request)
+        if stat_verification is None:
             continue
-        ratings.append(resolve_base_rating(connection, weapon_id, stat_id, stat_name, request))
+        ratings.append(resolve_base_rating(connection, weapon_id, stat_id, stat_name, stat_verification, request))
     return ratings
 
 
 def resolve_base_rating(
-    connection: sqlite3.Connection, weapon_id: int, stat_id: int, stat_name: str, request: ScopeRequest
+    connection: sqlite3.Connection,
+    weapon_id: int,
+    stat_id: int,
+    stat_name: str,
+    stat_verification: Verification,
+    request: ScopeRequest,
 ) -> BaseRatingField:
     claims = []
     rows = connection.execute(
@@ -311,9 +347,11 @@ def resolve_base_rating(
         claims.append(Claim(value=value, evidence=load_evidence(connection, evidence_id)))
         number_and_scale_by_evidence_id[evidence_id] = (numeric_value, scale_id)
 
-    resolution = resolve_claims(claims, request)
+    resolution = resolve_claims(claims, request, allow_community=True)
     rating_value = None
-    if resolution.value_found:
+    if resolution.value_found and resolution.verification == "community":
+        rating_value = describe_community_rating_value(resolution.value)
+    elif resolution.value_found:
         supporting_numbers_and_scales = []
         for evidence in resolution.evidence:
             supporting_numbers_and_scales.append(number_and_scale_by_evidence_id[evidence.id])
@@ -322,11 +360,40 @@ def resolve_base_rating(
     return BaseRatingField(
         stat_id=stat_id,
         stat_name=stat_name,
+        stat_verification=stat_verification,
         available=resolution.value_found,
         value=rating_value,
+        verification=resolution.verification,
         reason=resolution.reason,
         evidence=describe_evidence_list(resolution.evidence),
     )
+
+
+def describe_community_rating_value(value: tuple) -> RatingValue:
+    """Describe a community-sourced rating for display only.
+
+    The number and scale are left out, so the rating can never be used in a
+    calculation or numerical comparison, whatever a community source records.
+    """
+    presentation, display_value = value
+    return RatingValue(
+        presentation=presentation,
+        display_text=describe_display_text(presentation, display_value),
+        display_value=display_value,
+        numeric_value=None,
+        scale_id=None,
+        numbers_and_scales_agree=True,
+        scale_verified=False,
+        scale_description=None,
+    )
+
+
+def describe_display_text(presentation: str, display_value: str | None) -> str:
+    if presentation == "value":
+        return display_value
+    if presentation == "bar":
+        return BAR_DISPLAY_TEXT
+    return UNAVAILABLE_DISPLAY_TEXT
 
 
 def describe_rating_value(
@@ -354,12 +421,7 @@ def describe_rating_value(
     if numbers_and_scales_agree:
         numeric_value, scale_id = distinct_numbers_and_scales[0]
 
-    if presentation == "value":
-        display_text = display_value
-    elif presentation == "bar":
-        display_text = BAR_DISPLAY_TEXT
-    else:
-        display_text = UNAVAILABLE_DISPLAY_TEXT
+    display_text = describe_display_text(presentation, display_value)
 
     scale_verified = False
     scale_description = None
@@ -494,8 +556,8 @@ def list_attachment_options(
 
     Only one-attachment sets are considered here. Combinations are worked
     out from their exact sets when a build is evaluated. Attachments whose
-    own identity is not verified for the request are left out, because there
-    is no verified name to show.
+    own identity is neither verified nor community sourced for the request
+    are left out, because there is no name to show.
     """
     single_attachment_sets = connection.execute(
         """
@@ -516,11 +578,14 @@ def list_attachment_options(
             (attachment_id,),
         ).fetchone()
         name_evidence = load_evidence(connection, name_evidence_id)
-        if not is_usable(name_evidence, request):
+        name_verification = find_verification(name_evidence, request)
+        if name_verification is None:
             continue
 
         options.append(
-            describe_attachment_option(connection, attachment_id, name, name_evidence, attachment_set_id, request)
+            describe_attachment_option(
+                connection, attachment_id, name, name_evidence, name_verification, attachment_set_id, request
+            )
         )
 
     # Alphabetical order is a display choice, not a claim about the game.
@@ -533,6 +598,7 @@ def describe_attachment_option(
     attachment_id: int,
     name: str,
     name_evidence: Evidence,
+    name_verification: Verification,
     attachment_set_id: int,
     request: ScopeRequest,
 ) -> AttachmentOption:
@@ -540,8 +606,11 @@ def describe_attachment_option(
     return AttachmentOption(
         attachment_id=attachment_id,
         name=name,
+        name_verification=name_verification,
         compatibility=compatibility.status,
-        selectable=compatibility.status == "confirmed",
+        # A community-reported attachment can be selected, so users can
+        # explore it, but builds.py never applies effects for it.
+        selectable=compatibility.status in ("confirmed", "community"),
         reason=compatibility.reason,
         name_evidence=[describe_evidence(name_evidence)],
         compatibility_evidence=describe_evidence_list(compatibility.evidence),
@@ -561,8 +630,9 @@ def resolve_set_compatibility(
     """Work out what the evidence establishes about whether an exact attachment set fits.
 
     Used for single attachments and for combinations, so both follow the
-    same rules. The status is one of "confirmed", "unverified", "unknown",
-    "incompatible" or "conflicting_evidence".
+    same rules. The status is one of "confirmed", "community", "unverified",
+    "unknown", "incompatible" or "conflicting_evidence". "community" means
+    only MetaForge reports the set as compatible.
     """
     claims = []
     rows = connection.execute(
@@ -572,9 +642,18 @@ def resolve_set_compatibility(
     for finding, evidence_id in rows.fetchall():
         claims.append(Claim(value=finding, evidence=load_evidence(connection, evidence_id)))
 
-    resolution = resolve_claims(claims, request)
+    resolution = resolve_claims(claims, request, allow_community=True)
 
-    if resolution.value_found:
+    if resolution.value_found and resolution.verification == "community":
+        # Only a community report of compatibility is used. Other community
+        # findings are not imported, and are never presented as verified.
+        if resolution.value == "compatible":
+            status = "community"
+            reason = COMMUNITY_COMPATIBLE_REASON
+        else:
+            status = "unknown"
+            reason = COMMUNITY_FINDING_NOT_USED
+    elif resolution.value_found:
         status = COMPATIBILITY_BY_FINDING[resolution.value]
         reason = REASON_BY_FINDING[resolution.value]
     elif resolution.reason in CONFLICT_REASONS:

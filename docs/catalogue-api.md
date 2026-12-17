@@ -60,8 +60,29 @@ in `backend/app/main.py`.
 ## Which weapons are included
 
 A weapon is included only when its appearance evidence and its base-weapon
-evidence are both verified for the request. Once included, it stays listed
-even when its name, category, image or ratings are unavailable.
+evidence are each either verified for the request or approved MetaForge
+community information (see
+[Community-sourced information](database-design.md#community-sourced-information)).
+Its `verification` is `"verified"` only when both are verified, and
+`"community"` otherwise. Once included, it stays listed even when its name,
+category, image or ratings are unavailable.
+
+## Verification states
+
+Every field that can hold a value has a `verification` field:
+
+| `verification` | Shown as |
+|---|---|
+| `"verified"` | "Verified in-game" |
+| `"community"` | "Community sourced — MetaForge" |
+| `null` | Data unavailable (`available` is `false`) |
+
+Verified evidence always takes precedence over community evidence, and
+rejected evidence is never used. A community rating keeps its displayed text
+but has `numeric_value` and `scale_id` set to `null` and `scale_verified`
+set to `false`, so it is never compared or used in a calculation. Base
+ratings also have `stat_verification`, attachments have `name_verification`,
+and categories from `GET /catalogue/categories` have `verification`.
 
 ## Unavailable information
 
@@ -77,7 +98,8 @@ Anything that may be unavailable has this shape:
 ```
 
 When `available` is `true`, `reason` is `null` and `evidence` lists the
-verified sources supporting the value. Only verified evidence is listed. When
+sources supporting the value: verified sources, or the unrejected MetaForge
+sources for a community value. When
 verified sources that apply to the request disagree, `evidence` lists all of
 them so they can be investigated. When the reason is `Broader claim disputed;
 awaiting review`, it lists the disputed claim's sources that apply to the
@@ -93,7 +115,8 @@ request.
 | `Conflicting verified evidence` | A version and platform were both requested, and verified sources give different values |
 | `Values vary or conflict` | No full version and platform was requested, and verified sources give different values |
 | `Broader claim disputed; awaiting review` | The only applicable claim is disputed by another verified claim for another version or platform, and has not been reviewed again |
-| `Category name not verified for the requested version or platform` | The weapon's category is verified, but the category's name is not |
+| `Unverified sources disagree` | No verified claim applies, and a MetaForge claim disagrees with another unrejected, unverified claim. All of them are listed. |
+| `Category name not verified or community sourced for the requested version or platform` | The weapon's category membership is available, but the category's name is not |
 | `No main image recorded` | The weapon has no main image |
 | `Image not cleared for display` | The main image lacks verified permission or verified image evidence for the request |
 
@@ -124,7 +147,9 @@ Each item in an `evidence` list has this shape:
 ```
 
 `game_version` and `platform` are labels, given only when the scope is
-`specific`.
+`specific`. `current_review` is `null` when the evidence has never been
+reviewed, as for imported MetaForge claims; the frontend shows this as "Not
+independently verified". Its `review_status` is `verified` or `inconclusive`.
 
 ## Example responses
 
@@ -229,9 +254,9 @@ The detail contains everything in the summary, plus the fields below.
 
 ## Base ratings
 
-Every stat whose name is verified for the request is listed, so a weapon
-without a rating for that stat shows it as unavailable. Stats whose names are
-not verified are left out, because they cannot be named.
+Every stat whose name is verified or community sourced for the request is
+listed, so a weapon without a rating for that stat shows it as unavailable.
+Stats whose names are neither are left out, because they cannot be named.
 
 | `presentation` | `display_text` |
 |---|---|
@@ -276,10 +301,12 @@ are left out. The list is in alphabetical order.
 | `compatibility` | `selectable` | Meaning |
 |---|---|---|
 | `confirmed` | `true` | Verified as compatible |
+| `community` | `true` | Reported compatible by MetaForge; not verified in game. No effects are applied when it is selected. |
 | `incompatible` | `false` | Verified as not compatible. The reason is `Verified as not compatible`. |
 | `unverified` | `false` | A compatible claim exists, but it has not been reviewed or the review was inconclusive |
 | `unknown` | `false` | No applicable verified claim, or the reason is `Compatibility reviewed; not established` |
 | `conflicting_evidence` | `false` | Verified sources disagree. The reason is one of the conflict reasons above. |
 
-Only `confirmed` attachments can be selected. The [builds API](builds-api.md)
+Only `confirmed` and `community` attachments can be selected. A community
+finding other than `compatible` is not used, so the status stays `unknown`. The [builds API](builds-api.md)
 evaluates effects, checks combinations and compares builds.

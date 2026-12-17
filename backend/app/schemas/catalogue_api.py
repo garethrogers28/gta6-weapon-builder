@@ -5,16 +5,21 @@ the value is null and "reason" explains why, so the frontend can show
 "Data unavailable" with that reason. Missing information is never replaced
 by a default value.
 
-Only currently verified evidence is listed in "evidence".
+Information is either verified, or community sourced from MetaForge (see
+"Community-sourced information" in docs/database-design.md). Fields that can
+hold either say which in "verification". "evidence" lists the evidence
+behind the value: verified evidence, or unrejected community evidence.
 """
 
 from typing import Literal
 
 from pydantic import BaseModel
 
+Verification = Literal["verified", "community"]
+
 
 class EvidenceReview(BaseModel):
-    review_status: Literal["verified"]
+    review_status: Literal["verified", "inconclusive"]
     date_checked: str
     notes: str | None
 
@@ -30,7 +35,8 @@ class EvidenceSource(BaseModel):
     platform: str | None
     game_context: str | None
     notes: str | None
-    current_review: EvidenceReview
+    # None when the evidence has never been reviewed, as for community claims.
+    current_review: EvidenceReview | None
 
 
 class GameVersionResponse(BaseModel):
@@ -48,12 +54,14 @@ class PlatformResponse(BaseModel):
 class CategoryResponse(BaseModel):
     id: int
     name: str
+    verification: Verification
     evidence: list[EvidenceSource]
 
 
 class WeaponNameField(BaseModel):
     available: bool
     value: str | None
+    verification: Verification | None
     reason: str | None
     evidence: list[EvidenceSource]
 
@@ -66,6 +74,8 @@ class CategoryValue(BaseModel):
 class WeaponCategoryField(BaseModel):
     available: bool
     value: CategoryValue | None
+    # "verified" only when both the membership and the label are verified.
+    verification: Verification | None
     reason: str | None
     # Evidence for the weapon's membership of the category. The category
     # label's own evidence is listed by GET /catalogue/categories.
@@ -92,8 +102,13 @@ class RatingValue(BaseModel):
 class BaseRatingField(BaseModel):
     stat_id: int
     stat_name: str
+    # How the stat's label is supported. Community labels are formatted from
+    # the provider's field name, not copied from the game.
+    stat_verification: Verification
     available: bool
     value: RatingValue | None
+    # A community rating is shown, but never calculated with or compared.
+    verification: Verification | None
     reason: str | None
     evidence: list[EvidenceSource]
 
@@ -119,7 +134,10 @@ class MainImageField(BaseModel):
 class AttachmentOption(BaseModel):
     attachment_id: int
     name: str
-    compatibility: Literal["confirmed", "unverified", "unknown", "incompatible", "conflicting_evidence"]
+    name_verification: Verification
+    # "community" means only MetaForge reports that it fits. Such an
+    # attachment can be selected, but no effects are applied for it.
+    compatibility: Literal["confirmed", "community", "unverified", "unknown", "incompatible", "conflicting_evidence"]
     selectable: bool
     reason: str | None
     name_evidence: list[EvidenceSource]
@@ -128,6 +146,9 @@ class AttachmentOption(BaseModel):
 
 class WeaponSummary(BaseModel):
     id: int
+    # "verified" only when both admission facts (appears in GTA 6, is a base
+    # weapon) are verified; "community" when either is community sourced.
+    verification: Verification
     name: WeaponNameField
     category: WeaponCategoryField
     main_image: MainImageField

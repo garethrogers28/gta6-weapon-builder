@@ -16,9 +16,20 @@ function describeScope(scope, label, allText, unknownText) {
   return unknownText;
 }
 
+function describeReview(review) {
+  if (review === null) {
+    return 'Not independently verified';
+  }
+  if (review.review_status === 'verified') {
+    return `Verified ${review.date_checked}`;
+  }
+  return `Reviewed ${review.date_checked}, not confirmed`;
+}
+
 function EvidenceSource({ source }) {
   const versionText = describeScope(source.version_scope, source.game_version, 'All versions', 'Version unknown');
   const platformText = describeScope(source.platform_scope, source.platform, 'All platforms', 'Platform unknown');
+  const review = source.current_review;
 
   return (
     <li className="evidence__item">
@@ -33,17 +44,17 @@ function EvidenceSource({ source }) {
         </span>
       )}
       <span className="evidence__meta">
-        {SOURCE_TYPE_LABELS[source.source_type] || source.source_type} · {versionText} · {platformText} · Verified{' '}
-        {source.current_review.date_checked}
+        {SOURCE_TYPE_LABELS[source.source_type] || source.source_type} · {versionText} · {platformText} ·{' '}
+        {describeReview(review)}
       </span>
       {source.game_context && <span className="evidence__note">Context: {source.game_context}</span>}
       {source.notes && <span className="evidence__note">{source.notes}</span>}
-      {source.current_review.notes && <span className="evidence__note">Review: {source.current_review.notes}</span>}
+      {review?.notes && <span className="evidence__note">Review: {review.notes}</span>}
     </li>
   );
 }
 
-// A collapsible list of the verified sources behind one piece of information.
+// A collapsible list of the sources behind one piece of information.
 export default function EvidenceSources({ sources, label = 'Sources' }) {
   if (sources.length === 0) {
     return null;
