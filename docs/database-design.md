@@ -306,7 +306,9 @@ values matching the stored number, without an explicit competing scale.
 Accept 0 through 10 inclusive for ratings and nonnegative whole rounds for
 capacity. Unknown fields, bars and missing or conflicting values cannot be
 compared. No migration, new reviews or re-import is required. Future imports
-must preserve these identifiers or explicitly update the mapping.
+must preserve these identifiers or explicitly update the mapping. A refresh
+never rewrites an imported claim: a changed provider value is held for review,
+because each claim is a permanent evidence record.
 
 **What it cannot do:**
 

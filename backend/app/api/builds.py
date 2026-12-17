@@ -9,9 +9,7 @@ import sqlite3
 
 from fastapi import APIRouter, HTTPException
 
-from app.api.catalogue import (
-    DatabasePath, ModificationCategories, ModificationNotes, build_scope_request, catalogue_connection,
-)
+from app.api.catalogue import DatabasePath, build_scope_request, catalogue_and_metadata
 from app.schemas.build_api import BuildComparison, BuildEvaluation, BuildEvaluationRequest, BuildSelection, ComparisonRequest
 from app.services.builds import SelectionError, evaluate_build
 from app.services.comparison import compare_builds
@@ -21,30 +19,23 @@ router = APIRouter(prefix="/builds", tags=["builds"])
 
 
 @router.post("/evaluate")
-def evaluate(
-    build: BuildEvaluationRequest, database_path: DatabasePath, modification_categories: ModificationCategories,
-    modification_notes: ModificationNotes,
-) -> BuildEvaluation:
+def evaluate(build: BuildEvaluationRequest, database_path: DatabasePath) -> BuildEvaluation:
     """Return the ratings a weapon has with the selected attachments, as far as the evidence establishes them."""
-    with catalogue_connection(database_path) as connection:
+    with catalogue_and_metadata(database_path) as (connection, metadata):
         request = build_scope_request(connection, build.version_id, build.platform_id)
-        return evaluate_selection(connection, build, request, modification_categories, modification_notes)
+        return evaluate_selection(connection, build, request, metadata.categories, metadata.notes)
 
 
 @router.post("/compare")
-def compare(
-    body: ComparisonRequest, database_path: DatabasePath, modification_categories: ModificationCategories,
-    modification_notes: ModificationNotes,
-) -> BuildComparison:
+def compare(body: ComparisonRequest, database_path: DatabasePath) -> BuildComparison:
     """Evaluate both selections against one catalogue snapshot and scope."""
-    with catalogue_connection(database_path) as connection:
-        connection.execute("BEGIN")
+    with catalogue_and_metadata(database_path) as (connection, metadata):
         request = build_scope_request(connection, body.version_id, body.platform_id)
         first = evaluate_selection(
-            connection, body.build_a, request, modification_categories, modification_notes, "Build A: ",
+            connection, body.build_a, request, metadata.categories, metadata.notes, "Build A: ",
         )
         second = evaluate_selection(
-            connection, body.build_b, request, modification_categories, modification_notes, "Build B: ",
+            connection, body.build_b, request, metadata.categories, metadata.notes, "Build B: ",
         )
         return compare_builds(connection, first, second, request)
 

@@ -155,11 +155,18 @@ def check_database_is_valid(connection: sqlite3.Connection) -> None:
         )
 
 
-def add_catalogue_records(connection: sqlite3.Connection, catalogue: CatalogueFile) -> None:
-    """Add every record in one transaction, committing only if all rules pass."""
+def add_catalogue_records(connection: sqlite3.Connection, catalogue: CatalogueFile, *, commit: bool = True) -> None:
+    """Add every record in one transaction, committing only if all rules pass.
+
+    With commit=False the checked records are left in an open transaction,
+    which the caller must commit or roll back.
+    """
     # IMMEDIATE takes the write lock straight away, so nothing else can
     # change the database between adding the records and checking them.
-    connection.execute("BEGIN IMMEDIATE")
+    # A caller that commits later gets EXCLUSIVE instead, which also stops
+    # other connections reading until the caller has finished, so they never
+    # see the database part-way through the caller's wider change.
+    connection.execute("BEGIN IMMEDIATE" if commit else "BEGIN EXCLUSIVE")
     try:
         # Foreign keys are checked when the transaction ends instead of after
         # each row. This lets a file contain records that refer to each other
@@ -175,7 +182,8 @@ def add_catalogue_records(connection: sqlite3.Connection, catalogue: CatalogueFi
 
         if problems:
             raise CatalogueLoadError(problems)
-        connection.commit()
+        if commit:
+            connection.commit()
     except BaseException:
         connection.rollback()
         raise

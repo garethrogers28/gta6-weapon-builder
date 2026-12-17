@@ -166,8 +166,10 @@ $env:METAFORGE_SNAPSHOT_PATH = "$env:TEMP\metaforge-gta6.json"
 If the snapshot is missing, the backend logs a warning with the path. The
 catalogue still works, but imported attachments whose categories are unknown
 cannot be selected and no MetaForge notes are shown. An unreadable or malformed snapshot reports a service
-error on requests that need it. Restart the backend after adding or replacing
-the snapshot.
+error on requests that need it. A replaced snapshot is read again on the next
+request, so no restart is needed. When the backend starts, it may check MetaForge for an
+updated snapshot in the background; see
+[Refreshing MetaForge data](#refreshing-metaforge-data).
 If a port is already in use, choose a free port in the relevant start command.
 
 The read-only catalogue API is available under `/catalogue`, for example
@@ -224,7 +226,8 @@ Copy-Item .\catalogue.db "$env:TEMP\catalogue-import-test.db"
 Everything is added in a single transaction through the catalogue loader's
 rules, so any problem rolls back the whole import. The import is refused if
 any record is rejected, or if a value already imported from MetaForge has
-since changed in the snapshot; there is no refresh workflow yet. Claims that
+since changed in the snapshot (a [refresh](#refreshing-metaforge-data) holds such
+changes for review instead). Claims that
 were already imported are recognised and skipped, so repeating an import adds
 nothing. Existing evidence, reviews and verified records are never changed.
 
@@ -291,13 +294,107 @@ images belong to their respective owners. Keep placeholders until there is
 explicit, documented permission covering these assets and third-party embedding.
 Once cleared, follow the [image loading workflow](docs/catalogue-loading.md#loading-cleared-hosted-images).
 
-For future refreshes, fetch from a backend or offline tool and cache the
-response locally. Send an identifying `User-Agent` such as
-`GTA6WeaponBuilder/1.0`, follow MetaForge's rate limits, and respect
-`Retry-After` on HTTP 429. If a key is used, keep it in backend-only
-configuration and send it as `X-API-Key`; never put it in React or a
-`VITE_` variable. The browser should keep using our catalogue API, not
-call MetaForge on page loads.
+### Refreshing MetaForge data
+
+The backend checks MetaForge for an updated snapshot **at most once every 24
+hours**. Each time Uvicorn starts (including development reloads), a
+background thread reads when the last successful check happened:
+
+- fewer than 24 hours ago: the existing snapshot is used and nothing is requested;
+- 24 hours or more ago, or never: one request is made to
+  [the database endpoint](https://metaforge.app/api/gta-6/database).
+
+The API answers requests straight away; the check never delays startup. Its
+summary appears in the Uvicorn terminal. React never contacts MetaForge.
+
+To start the backend without the automatic check (for example a development
+server that should not touch `provider-cache`), set this before starting
+Uvicorn:
+
+```powershell
+$env:METAFORGE_AUTO_REFRESH = "off"
+```
+
+The manual commands below still work with the switch off.
+
+To check now, or to preview what a check would change, run from `backend`:
+
+```powershell
+.\.venv\Scripts\python.exe -m app.refresh_metaforge --force
+.\.venv\Scripts\python.exe -m app.refresh_metaforge --dry-run
+```
+
+`--force` skips the 24-hour interval. `--dry-run` downloads and reports every
+difference, testing the import against a temporary copy of the database, but
+never changes the snapshot, database or refresh record. Both still honour a
+MetaForge `Retry-After` instruction. To rehearse against copies, add
+`--database <copy.db> --snapshot <copy.json>`. Exit codes: `0` success or
+skipped, `1` failed, `2` held for review.
+
+**What a check does.** The response is downloaded into a temporary file in
+`provider-cache`, then validated with the same rules as `app.metaforge`.
+Records are matched with the active snapshot by provider slug, and the
+summary reports new, changed, missing, duplicate and rejected records,
+category changes, effect-note changes and information that was previously
+unavailable. Then:
+
+- **Unchanged response:** nothing is written except the check time.
+- **New community claims only** (or changes to information that is never
+  stored, such as effect notes and categories): the new claims are imported
+  through the add-only loader, the old snapshot is kept as
+  `metaforge-gta6.previous.json`, and the download replaces the active
+  snapshot in a single file rename. Both happen while the database is
+  exclusively locked, and API requests read the snapshot inside a database
+  read transaction, so a request sees either the old data or the new data,
+  never a mix. Requests arriving during this brief step wait for it. If the
+  rename or the commit fails, the snapshot is restored and the import rolled
+  back.
+- **Needs review:** if a record is rejected, a stored MetaForge value has
+  changed, or an imported claim is no longer supplied, nothing is applied.
+  The existing snapshot and catalogue stay in use. The download is saved as
+  `metaforge-gta6.pending.json`, with details in
+  `metaforge-refresh-report.txt`. The schema keeps each claim as a permanent
+  evidence record, so a changed provider value cannot be updated in place
+  without weakening the evidence rules. A reviewer decides what to do, for
+  example by recording a `rejected` review of the outdated claim. The check
+  still counts as completed, so MetaForge isn't requested on every restart.
+
+Imported claims remain unreviewed community evidence. Existing evidence,
+reviews and verified records are never changed or promoted.
+
+**Cache files** (all in the Git-ignored `backend\provider-cache\`):
+
+| File | Purpose |
+| --- | --- |
+| `metaforge-gta6.json` | Active snapshot |
+| `metaforge-refresh.json` | Last successful and failed check times (UTC) and any retry instruction |
+| `metaforge-refresh.lock` | Present while a check runs; stops a second simultaneous check |
+| `metaforge-gta6.previous.json` | Snapshot replaced by the last applied refresh |
+| `metaforge-gta6.pending.json` | Download held for review |
+| `metaforge-refresh-report.txt` | Full report of the last applied or held refresh |
+
+**Requests and failures.** Requests send the `User-Agent`
+`GTA6WeaponBuilder/1.0`, verify HTTPS certificates, and time out after 30
+seconds without data or 120 seconds overall. There are no automatic retries. If
+MetaForge is unreachable, times out, returns an HTTP error or invalid JSON,
+or changes its response structure, the existing data stays in use, a warning
+is logged, and the failure time is recorded. Automatic checks then wait the
+full 24 hours before trying again; use `--force` to retry sooner. On HTTP 429 the `Retry-After` time is
+honoured, even by `--force`. If you have a MetaForge key, set
+`METAFORGE_API_KEY` in the backend's environment; it is sent as `X-API-Key`
+and never logged. Never put it in React or a `VITE_` variable.
+
+**Troubleshooting.**
+
+- *"Skipped: another MetaForge refresh is already running":* wait for it to
+  finish. A lock older than 15 minutes is treated as abandoned and removed.
+- *"Failed: …":* read the reason, then retry later with `--force`. Nothing was changed.
+- *"Held for manual review":* read `metaforge-refresh-report.txt` and review
+  the listed claims; delete `metaforge-gta6.pending.json` when done.
+- *Restore the previous snapshot:* copy `metaforge-gta6.previous.json` over
+  `metaforge-gta6.json`. Imported claims remain in the database, so a later
+  refresh recognises them.
+- *Check again now:* delete `metaforge-refresh.json`, or use `--force`.
 
 ## Current limitations
 
@@ -306,8 +403,8 @@ call MetaForge on page loads.
   sources and load verified records. Without evidence, values and permissions
   are unavailable.
 - The imported snapshot lacks Fire rate, game version, platform and verified
-  attachment effects; only some options have numerical notes for estimates. Updating changed MetaForge
-  values needs an approved refresh workflow.
+  attachment effects; only some options have numerical notes for estimates. A refresh
+  holds changed MetaForge values for manual review; they are not updated in place.
 - A combination's verified effects must be recorded for that exact set;
   individual verified effects are never combined. Community estimates add
   MetaForge notes together, but leave the combination unverified. Verified comparisons require the same verified

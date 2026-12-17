@@ -139,7 +139,7 @@ The whole database is checked, not just the new records, so a new record cannot 
 
 There are two routes into the catalogue. Both add records through this loader's rules.
 
-- **MetaForge community information** is added with `python -m app.metaforge --import` (see the README). Its records have unreviewed `community_source` evidence and are shown labelled "Community sourced — MetaForge", never as verified.
+- **MetaForge community information** is added with `python -m app.metaforge --import`, or by the 24-hour refresh (`python -m app.refresh_metaforge`), which imports only new claims through the same loader and holds changed or withdrawn claims for review (see the README). Its records have unreviewed `community_source` evidence and are shown labelled "Community sourced — MetaForge", never as verified.
 - **Independently verified information** is added with a JSON file, as below.
 
 For a JSON file, the process is:

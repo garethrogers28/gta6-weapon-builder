@@ -9,7 +9,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from app.api.catalogue import get_database_path, get_modification_categories
+from app.api.catalogue import get_database_path, get_modification_metadata
 from app.db.connection import open_connection
 from app.db.initialise import initialise_database
 from app.db.load_catalogue import CatalogueLoadError, add_catalogue_records, count_records
@@ -640,7 +640,7 @@ class MetaForgeImportTests(unittest.TestCase):
         with patch("app.api.catalogue.DEFAULT_METAFORGE_SNAPSHOT_PATH", default_path), patch.dict(
             os.environ, {"METAFORGE_SNAPSHOT_PATH": str(self.path)},
         ):
-            self.assertEqual(get_modification_categories(), {modification["slug"]: "Grip"})
+            self.assertEqual(get_modification_metadata().categories, {modification["slug"]: "Grip"})
 
     def test_malformed_snapshot_still_returns_service_unavailable(self):
         self.path.write_text("invalid json", encoding="utf-8")

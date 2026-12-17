@@ -40,8 +40,15 @@ def get_database_path() -> Path:
 DatabasePath = Annotated[Path, Depends(get_database_path)]
 
 
+def get_snapshot_path() -> Path:
+    override = os.environ.get("METAFORGE_SNAPSHOT_PATH")
+    return Path(override) if override else DEFAULT_METAFORGE_SNAPSHOT_PATH
+
+
+# file_version is part of the cache key, so a snapshot replaced by a refresh
+# is read again on the next request without restarting the backend.
 @lru_cache(maxsize=1)
-def load_modification_metadata(path: Path) -> ModificationMetadata:
+def load_modification_metadata(path: Path, file_version: tuple[int, int] | None) -> ModificationMetadata:
     try:
         return read_modification_metadata(path)
     except SnapshotError as error:
@@ -50,32 +57,28 @@ def load_modification_metadata(path: Path) -> ModificationMetadata:
         logger.warning(
             "MetaForge snapshot not found at %s. Imported attachments with unknown categories "
             "cannot be selected, and MetaForge modification notes are unavailable. "
-            "Restore the snapshot or set METAFORGE_SNAPSHOT_PATH, then restart the backend.",
+            "Restore the snapshot, run 'python -m app.refresh_metaforge --force' "
+            "or set METAFORGE_SNAPSHOT_PATH.",
             path,
         )
         return ModificationMetadata(categories={}, notes={})
 
 
 def get_modification_metadata() -> ModificationMetadata:
-    override = os.environ.get("METAFORGE_SNAPSHOT_PATH")
-    path = Path(override) if override else DEFAULT_METAFORGE_SNAPSHOT_PATH
+    path = get_snapshot_path()
     try:
-        return load_modification_metadata(path)
+        stat = path.stat()
+        # Size as well as time, in case a replacement keeps the same timestamp.
+        file_version = (stat.st_mtime_ns, stat.st_size)
+    except OSError:
+        file_version = None
+    try:
+        return load_modification_metadata(path, file_version)
     except SnapshotError as error:
         logger.error("Could not load MetaForge modification metadata: %s", error)
         raise HTTPException(status_code=503, detail="The configured MetaForge snapshot could not be loaded.") from error
 
 
-def get_modification_categories() -> dict[str, str]:
-    return get_modification_metadata().categories
-
-
-def get_modification_notes() -> dict[tuple[str, str], str]:
-    return get_modification_metadata().notes
-
-
-ModificationCategories = Annotated[dict[str, str], Depends(get_modification_categories)]
-ModificationNotes = Annotated[dict[tuple[str, str], str], Depends(get_modification_notes)]
 VersionId = Annotated[int | None, Query(description="Only use evidence that applies to this game version.")]
 PlatformId = Annotated[int | None, Query(description="Only use evidence that applies to this platform.")]
 
@@ -95,6 +98,22 @@ def catalogue_connection(database_path: Path) -> Iterator[sqlite3.Connection]:
         yield connection
     finally:
         connection.close()
+
+
+@contextmanager
+def catalogue_and_metadata(database_path: Path) -> Iterator[tuple[sqlite3.Connection, ModificationMetadata]]:
+    """Open the catalogue and the MetaForge metadata as one consistent snapshot.
+
+    A MetaForge refresh adds catalogue rows and replaces the snapshot file
+    while holding SQLite's exclusive lock. This request reads both inside one
+    read transaction, whose shared lock the refresh must wait for, so it sees
+    either the old database and snapshot or the new ones, never a mixture.
+    """
+    with catalogue_connection(database_path) as connection:
+        connection.execute("BEGIN")
+        # The first read takes the shared lock, held until the connection closes.
+        connection.execute("SELECT count(*) FROM sqlite_master").fetchone()
+        yield connection, get_modification_metadata()
 
 
 def build_scope_request(
@@ -166,14 +185,13 @@ def list_weapons(
 
 @router.get("/weapons/{weapon_id}")
 def get_weapon(
-    weapon_id: int, database_path: DatabasePath, modification_categories: ModificationCategories,
-    modification_notes: ModificationNotes, version_id: VersionId = None, platform_id: PlatformId = None,
+    weapon_id: int, database_path: DatabasePath, version_id: VersionId = None, platform_id: PlatformId = None,
 ) -> WeaponDetail:
     """Return one confirmed weapon with its ratings, images and attachments."""
-    with catalogue_connection(database_path) as connection:
+    with catalogue_and_metadata(database_path) as (connection, metadata):
         request = build_scope_request(connection, version_id, platform_id)
         weapon = catalogue.get_weapon_detail(
-            connection, weapon_id, request, modification_categories, modification_notes,
+            connection, weapon_id, request, metadata.categories, metadata.notes,
         )
 
     if weapon is None:
